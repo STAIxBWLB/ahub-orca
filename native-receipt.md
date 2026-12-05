@@ -20,8 +20,9 @@ contents, one-time links or task text in this file: ids and counts only.
 
    ```sh
    T="$(mktemp -d)" && [ -d "$T" ] || { echo "no throwaway folder: stop here"; T=""; }
-   if [ -n "$T" ]; then                               # nothing below runs without the folder
-     AHUB_DIR="$(dirname "$(command -v ahub)")"
+   AHUB="$(command -v ahub)" || { echo "ahub is not on PATH: stop here"; T=""; }
+   if [ -n "$T" ]; then                               # nothing below runs without the folder and ahub
+     AHUB_DIR="$(dirname "$AHUB")"
      env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="$AHUB_DIR:/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
        /Applications/Orca.app/Contents/MacOS/Orca --user-data-dir="$T" &
      ORCA_PID=$!                                      # that Orca's process id, for stopping it later
@@ -35,10 +36,9 @@ contents, one-time links or task text in this file: ids and counts only.
    Use `iorca` for every `orca` command meant for the isolated instance, including RELEASE.md step 6. Confirm
    Orca shows none of your plugins or workspaces (first-run onboarding, `iorca plugin list` shows only bundled
    plugins), then continue. If you cannot confirm isolation, stop and record that here. In the steps below,
-   every `orca` command runs as `iorca` (the `--version` in step 2 too). When done, stop that Orca by its process id,
-   then its terminal host, which can outlive it: the only processes whose program file lies inside the
-   throwaway folder (a process that merely names a path there is left alone):
-   `kill "$ORCA_PID"; ps -axo pid=,comm= | awk -v p="$T/daemon-host/" '{ c = $0; sub(/^ *[0-9]+ /, "", c) } index(c, p) == 1 { print $1 }' | xargs kill`.
+   every `orca` command runs as `iorca` (the `--version` in step 2 too). When done, stop that Orca with
+   `kill "$ORCA_PID"`. Its terminal host can outlive it: list what still runs from the throwaway folder with
+   `ps -axo pid=,comm= | grep -F -- "$T/"`, look at each line, and stop only those with `kill <pid>`.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
