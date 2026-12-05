@@ -21,8 +21,10 @@ contents, one-time links or task text in this file: ids and counts only.
    ```sh
    T="$(mktemp -d)"                                   # a new, empty throwaway folder
    AHUB_DIR="$(dirname "$(command -v ahub)")"
-   env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="$AHUB_DIR:/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
-     /Applications/Orca.app/Contents/MacOS/Orca --user-data-dir="$T" &
+   if [ -n "$T" ] && [ -d "$T" ]; then                # never launch on an empty or missing folder
+     env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="$AHUB_DIR:/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
+       /Applications/Orca.app/Contents/MacOS/Orca --user-data-dir="$T" &
+   else echo "no throwaway folder: stop here"; fi
    iorca() { env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$T" \
      /Applications/Orca.app/Contents/Resources/bin/orca "$@"; }
    iorca plugin list                                  # only Orca's bundled plugins
@@ -30,8 +32,10 @@ contents, one-time links or task text in this file: ids and counts only.
 
    Use `iorca` for every `orca` command meant for the isolated instance, including RELEASE.md step 6. Confirm
    Orca shows none of your plugins or workspaces (first-run onboarding, `iorca plugin list` shows only bundled
-   plugins), then continue. If you cannot confirm isolation, stop and record that here. When done, quit that
-   Orca; its terminal host can outlive it, so check for a process whose path is under `"$T"`.
+   plugins), then continue. If you cannot confirm isolation, stop and record that here. In the steps below,
+   every `orca` command runs as `iorca` (the `--version` in step 2 too). When done, stop that Orca and its
+   terminal host, which can outlive it: `pkill -f -- "--user-data-dir=$T"; pkill -f -- "$T/daemon-host"`
+   (run them in the shell that set `T`, not under `zsh -c`, whose own command line would match).
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
