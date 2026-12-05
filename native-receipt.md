@@ -11,13 +11,27 @@ contents, one-time links or task text in this file: ids and counts only.
 ## Before you start (isolation)
 
 1. Isolate a profile with a separate user-data directory. On Orca 1.4.290 (2026-12-05) `ORCA_USER_DATA_PATH`
-   alone does not separate the app: the launch hands over to the running Orca. What worked: start
-   `/Applications/Orca.app/Contents/MacOS/Orca --user-data-dir=<throwaway>` with `ORCA_USER_DATA_PATH=<throwaway>`,
-   and run both with no other `ORCA_*` variable (`env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> ...`):
-   a terminal inside Orca carries `ORCA_USER_DATA_PATH` and other `ORCA_*` variables of the everyday Orca, and the CLI
-   also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` when they are set. Run the CLI the same way, by its full path since the clean `PATH` does not hold it: `env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> /Applications/Orca.app/Contents/Resources/bin/orca plugin list`. Use that form for every `orca` command meant for the isolated instance, including RELEASE.md step 6. For the steps below, start the app with `ahub`'s folder on that `PATH` (`PATH="$(dirname "$(command -v ahub)"):/usr/bin:/bin"`), or the panel cannot find `ahub`; RELEASE.md step 6 alone does not need it. Confirm Orca shows none of
-   your plugins or workspaces (first-run onboarding, `orca plugin list` shows only bundled plugins), then
-   continue. If you cannot confirm isolation, stop and record that here.
+   alone does not separate the app: the launch hands over to the running Orca. What worked is below: the app
+   gets `--user-data-dir` and `ORCA_USER_DATA_PATH`, the CLI gets the same `ORCA_USER_DATA_PATH` and is called by
+   its full path, and both run under `env -i`, because a terminal inside Orca carries `ORCA_USER_DATA_PATH` and
+   other `ORCA_*` variables of the everyday Orca (the CLI also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE`
+   when set). `ahub`'s folder stays on the app's `PATH`, or the panel cannot find `ahub`. The folder is set once
+   and always quoted, so a path with spaces works:
+
+   ```sh
+   T="$(mktemp -d)"                                   # a new, empty throwaway folder
+   AHUB_DIR="$(dirname "$(command -v ahub)")"
+   env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="$AHUB_DIR:/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
+     /Applications/Orca.app/Contents/MacOS/Orca --user-data-dir="$T" &
+   iorca() { env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$T" \
+     /Applications/Orca.app/Contents/Resources/bin/orca "$@"; }
+   iorca plugin list                                  # only Orca's bundled plugins
+   ```
+
+   Use `iorca` for every `orca` command meant for the isolated instance, including RELEASE.md step 6. Confirm
+   Orca shows none of your plugins or workspaces (first-run onboarding, `iorca plugin list` shows only bundled
+   plugins), then continue. If you cannot confirm isolation, stop and record that here. When done, quit that
+   Orca; its terminal host can outlive it, so check for a process whose path is under `"$T"`.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
