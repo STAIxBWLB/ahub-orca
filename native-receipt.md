@@ -15,7 +15,7 @@ contents, one-time links or task text in this file: ids and counts only.
    `/Applications/Orca.app/Contents/MacOS/Orca --user-data-dir=<throwaway>` with `ORCA_USER_DATA_PATH=<throwaway>`,
    and run both with no other `ORCA_*` variable (`env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> ...`):
    a terminal inside Orca carries `ORCA_USER_DATA_PATH` and other `ORCA_*` variables of the everyday Orca, and the CLI
-   also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` when they are set. Run the CLI the same way, by its full path since the clean `PATH` does not hold it: `env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> /Applications/Orca.app/Contents/Resources/bin/orca plugin list`. Use that form for every `orca` command meant for the isolated instance, including RELEASE.md step 6. Confirm Orca shows none of
+   also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` when they are set. Run the CLI the same way, by its full path since the clean `PATH` does not hold it: `env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> /Applications/Orca.app/Contents/Resources/bin/orca plugin list`. Use that form for every `orca` command meant for the isolated instance, including RELEASE.md step 6. For the steps below, start the app with `ahub`'s folder on that `PATH` (`PATH="$(dirname "$(command -v ahub)"):/usr/bin:/bin"`), or the panel cannot find `ahub`; RELEASE.md step 6 alone does not need it. Confirm Orca shows none of
    your plugins or workspaces (first-run onboarding, `orca plugin list` shows only bundled plugins), then
    continue. If you cannot confirm isolation, stop and record that here.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
