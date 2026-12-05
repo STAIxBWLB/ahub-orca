@@ -22,6 +22,8 @@ anyone who installed it. Tagging needs the person's consent.
    not equal the manifest version.
 6. Record `orca plugin install STAIxBWLB/ahub-orca@v<version>`, run **without** `--approve`: it must stop
    at the approval step and list exactly the capabilities in the README.
+   Run it in an Orca profile that never approved this plugin: a profile that approved an earlier version
+   with the same capabilities updates in place, keeps the approval and shows no approval step.
 7. Create a GitHub release for the tag with the CHANGELOG section as its notes.
 
 Approving and loading the plugin into a real Orca profile is the person's step
