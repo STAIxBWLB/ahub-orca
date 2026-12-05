@@ -80,7 +80,8 @@ export function createCompanion(ports) {
   // Focus-or-create runs one at a time per kind and workspace, so a panel click and a palette command that overlap cannot both create a console.
   const turns = new Map();
   const oneAtATime = (key, fn) => {
-    const run = (turns.get(key) ?? Promise.resolve()).then(fn, fn);
+    const waited = turns.has(key), go = () => fn(waited);
+    const run = (turns.get(key) ?? Promise.resolve()).then(go, go);
     const settled = run.then(() => {}, () => {});
     turns.set(key, settled);
     void settled.then(() => { if (turns.get(key) === settled) turns.delete(key); });
@@ -145,10 +146,12 @@ export function createCompanion(ports) {
     }
     // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
     const key = value.kind + "\n" + verified.binding.id;
-    return done("entry.open", await oneAtATime(key, () => openConsole(key, value.kind, verified.binding, entry)));
+    return done("entry.open", await oneAtATime(key, waited => openConsole(key, value.kind, verified.binding, entry, waited)));
   }
 
-  async function openConsole(key, kind, binding, entry) {
+  async function openConsole(key, kind, binding, entry, waited) {
+    // A request that waited behind another one for this key verifies the workspace again before anything is shown, focused or created.
+    if (waited) { const now = await verifiedNow(binding); if (!now.ok) return now; }
     const again = await focusKnown(key, binding);
     if (again) return again;
     // Otherwise show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.

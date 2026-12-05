@@ -443,3 +443,13 @@ test("#16: overlapping opens for one workspace and kind make one console; the se
   const [a, b] = await Promise.all([s.instance.open({ kind: "family", snapshot: snap }), s.instance.open({ kind: "console", snapshot: snap })]);
   expect([a.status, b.status]).toEqual(["terminal_created", "terminal_focused"]);
 });
+
+test("#16: a queued open verifies the workspace again before it shows or creates anything", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  s.host.duringWorkspaceOpen = async () => { s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]); s.host.duringWorkspaceOpen = undefined; };
+  const [first, second] = await Promise.all([s.instance.open({ kind: "console", snapshot: snap }), s.instance.open({ kind: "console", snapshot: snap })]);
+  expect(first).toMatchObject({ ok: false, refusal: "changed" }); expect(second).toMatchObject({ ok: false, refusal: "changed" });
+  expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]); // the queued one never switched workspaces
+  expect(s.host.terminals).toHaveLength(0);
+});
