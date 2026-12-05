@@ -14,8 +14,8 @@ contents, one-time links or task text in this file: ids and counts only.
    alone does not separate the app: the launch hands over to the running Orca. What worked: start
    `/Applications/Orca.app/Contents/MacOS/Orca --user-data-dir=<throwaway>` with `ORCA_USER_DATA_PATH=<throwaway>`,
    and run both with no other `ORCA_*` variable (`env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> ...`):
-   a terminal inside Orca carries `ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE` and others that point the `orca` CLI back at
-   the everyday Orca. Run the CLI the same way with that `ORCA_USER_DATA_PATH` to reach the isolated instance. Confirm Orca shows none of
+   a terminal inside Orca carries `ORCA_USER_DATA_PATH` and other `ORCA_*` variables of the everyday Orca, and the CLI
+   also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` when they are set. Run the CLI the same way with that `ORCA_USER_DATA_PATH` to reach the isolated instance. Confirm Orca shows none of
    your plugins or workspaces (first-run onboarding, `orca plugin list` shows only bundled plugins), then
    continue. If you cannot confirm isolation, stop and record that here.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
