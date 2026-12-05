@@ -11,7 +11,7 @@ their own functionality without it.
 [![MIT license](https://img.shields.io/badge/license-MIT-475569)](LICENSE)
 [![CI](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml/badge.svg)](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml)
 
-Version **0.1.0** (not tagged yet). See the [changelog](CHANGELOG.md).
+Version **0.1.1**. See the [changelog](CHANGELOG.md).
 
 ## What it does
 
@@ -43,14 +43,14 @@ configuration. Those decisions stay in the screens it opens.
 Nothing installs or enables itself, and `ahub setup` never turns it on. Orca shows the access the plugin
 asks for, and you approve it before it runs.
 
-**From a Git URL** (once `v0.1.0` is tagged):
+**From a Git URL**:
 
 1. Open **Settings → Plugins**.
-2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.1.0`.
-   Keep `#v0.1.0` at the end so the release tag is installed.
+2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.1.1`.
+   Keep `#v0.1.1` at the end so the release tag is installed.
 3. Review and approve the **trusted worker** and the five capabilities listed under [Access and privacy](#access-and-privacy).
 
-Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.1.0`. It stops at the approval
+Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.1.1`. It stops at the approval
 step and prints the fingerprint to approve.
 
 **From a local checkout** (development, or before the first tag). Use an isolated Orca profile for a first run:
