@@ -20,15 +20,17 @@ contents, one-time links or task text in this file: ids and counts only.
 
    ```sh
    T="$(mktemp -d)" && [ -d "$T" ] || { echo "no throwaway folder: stop here"; T=""; }
-   AHUB="$(command -v ahub)" || { echo "ahub is not on PATH: stop here"; T=""; }
-   if [ -n "$T" ]; then                               # nothing below runs without the folder and ahub
-     AHUB_DIR="$(dirname "$AHUB")"
-     env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="$AHUB_DIR:/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
+   AHUB_DIR=""; AHUB="$(command -v ahub)" && AHUB_DIR="$(dirname "$AHUB"):" \
+     || echo "ahub is not on PATH: fine for RELEASE.md step 6, but the panel steps below need it"
+   # iorca refuses to run without the throwaway folder, so it can never reach the everyday Orca
+   iorca() { [ -n "$T" ] && [ -d "$T" ] || { echo "iorca: no throwaway folder, nothing run"; return 1; }
+     env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$T" \
+       /Applications/Orca.app/Contents/Resources/bin/orca "$@"; }
+   if [ -n "$T" ]; then                               # nothing launches without the folder
+     env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH="${AHUB_DIR}/usr/bin:/bin" ORCA_USER_DATA_PATH="$T" \
        /Applications/Orca.app/Contents/MacOS/Orca --user-data-dir="$T" &
      ORCA_PID=$!                                      # that Orca's process id, for stopping it later
      for i in $(seq 1 60); do [ -f "$T/orca-runtime.json" ] && break; sleep 1; done   # wait until it is up
-     iorca() { env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$T" \
-       /Applications/Orca.app/Contents/Resources/bin/orca "$@"; }
      iorca plugin list                                # only Orca's bundled plugins
    fi
    ```
