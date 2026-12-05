@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.2
+
+New in 0.1.2: the panel fits more workspaces on screen, and the action buttons stay in view after you select one, however long the list is.
+
 - Panel: compact rows (the branch only when it differs from the name, the folder on one line with a long path cut at the start, the host on the same line, the full path on hover), and the actions, the status box and the result kept in view at the panel's bottom, just above the help links, under a list of any length. The buttons sit in a 2 by 2 grid and give press feedback.
 
 ## 0.1.1
