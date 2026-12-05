@@ -114,7 +114,8 @@ export function createCompanion(ports) {
     return { ok: true, status: result?.focused === true ? "terminal_focused" : "terminal_open" };
   }
   const track = (kind, binding, terminalId) => {
-    if (typeof terminalId !== "string" || terminalId.length === 0) return;
+    // An Orca that cannot list or focus terminals could never use or prune the id, so nothing is kept there.
+    if (typeof terminalId !== "string" || terminalId.length === 0 || !ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return;
     const key = consoleKey(kind, binding), ids = (consoles.get(key)?.ids ?? []).filter(id => id !== terminalId);
     // No cap: an id leaves only when a complete list no longer shows it, so one still open is never forgotten. The list grows only by the person's clicks while Orca's lists stay cut short.
     consoles.set(key, { ids: [...ids, terminalId] });
