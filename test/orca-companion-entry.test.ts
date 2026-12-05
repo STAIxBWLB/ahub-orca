@@ -22,15 +22,37 @@ class TestHost {
   readonly terminals: { workspaceId: string; title?: string; command?: string }[] = [];
   readonly calls: string[] = [];
   terminalCreate = true;
+  /** host API 1.7 `terminal.list` / `terminal.focus` (#16), off unless a test turns them on, so the O1 tests run against the older surface. */
+  terminalFocus = false;
+  focusResult: boolean | "throw" = true;
+  listTruncated = false;
+  readonly live = new Map<string, string>(); // terminal id -> workspace id
+  readonly focused: string[] = [];
   duringWorkspaceOpen: (() => Promise<void>) | undefined;
   constructor(readonly fake: FakeOrcaCompanionHost) {}
-  has(method: string) { return method === "terminal.create" ? this.terminalCreate : this.fake.has(method); }
+  has(method: string) {
+    if (method === "terminal.create") return this.terminalCreate;
+    if (method === "terminal.list" || method === "terminal.focus") return this.terminalFocus;
+    return this.fake.has(method);
+  }
   async call(method: string, params?: unknown) {
     this.calls.push(method);
     if (method === "terminal.create") {
       if (!this.terminalCreate) throw new Error("unknown_method");
       this.terminals.push(structuredClone(params) as { workspaceId: string });
-      return { terminalId: "t-1" };
+      const id = `t-${this.terminals.length}`; this.live.set(id, (params as { workspaceId: string }).workspaceId);
+      return { terminalId: id };
+    }
+    if (method === "terminal.list") {
+      if (!this.terminalFocus) throw new Error("unknown_method");
+      const { workspaceId } = params as { workspaceId: string };
+      return { terminals: [...this.live].filter(([, ws]) => ws === workspaceId).map(([id]) => ({ id, title: "x" })), truncated: this.listTruncated };
+    }
+    if (method === "terminal.focus") {
+      if (!this.terminalFocus) throw new Error("unknown_method");
+      if (this.focusResult === "throw") throw new Error("action_failed");
+      this.focused.push((params as { terminalId: string }).terminalId);
+      return { focused: this.focusResult };
     }
     const result = await this.fake.call(method, params);
     if (method === "workspace.open") await this.duringWorkspaceOpen?.();
@@ -312,7 +334,7 @@ test("the manifest asks for exactly the host methods the worker uses and nothing
   expect(manifest.contributes.keybindings).toEqual([{ command: "open-console", key: "Mod+Alt+Shift+H", when: "workspace" }]);
   const source = readFileSync(join(import.meta.dir, "../src/worker.mjs"), "utf8");
   const used = [...new Set([...source.matchAll(/host\.(?:call|has)\("([a-z.A-Z]+)"/g)].map(m => m[1]))].sort();
-  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "workspace.list", "workspace.open"]);
+  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "terminal.focus", "terminal.list", "workspace.list", "workspace.open"]);
   for (const verb of ["approve", "assign", "complete", "retry", "stop", "upgrade", "task", "agent.launch", "terminal.sendText"]) expect(source, verb).not.toMatch(new RegExp(`host\\.call\\("[^"]*${verb.replace(".", "\\.")}`));
   // `--json` is forbidden on `ahub ui` (it prints a link, not JSON). It is allowed on `ahub status` (O2). So: no argv that holds both "ui" and "--json", in the source or at runtime.
   expect(source).not.toMatch(/\[\s*"ui"\s*,[^\]]*--json/);
@@ -338,4 +360,55 @@ test("#12: Orca's own `local` host is this Mac with no setting; any other id is 
   expect(companion.bindRow(row("ssh-1787600572551-duc2kv"), ctx({}))).toMatchObject({ ok: false, refusal: "remote" });
   expect(companion.bindRow(row("ssh-1787600572551-duc2kv"), ctx({ localHostIds: "ssh-1787600572551-duc2kv" }))).toMatchObject({ ok: true });
   expect(companion.bindRow(row(null), ctx({}))).toMatchObject({ ok: false, refusal: "host_unknown" });
+});
+
+test("#16: Open console shows the console this worker made for the same binding instead of a second one, and creates one again once it is gone", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.terminals).toHaveLength(1); expect(s.host.focused).toEqual(["t-1"]);
+  // the family console is its own terminal, and another workspace never gets this one's
+  expect(await s.instance.open({ kind: "family", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: s.snapshot("ws-b", s.other) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(s.host.terminals.map(t => t.workspaceId)).toEqual(["ws-a", "ws-a", "ws-b"]); expect(s.host.focused).toEqual(["t-1"]);
+  // closed in Orca: a new one is created, and that one is what a later click shows
+  s.host.live.delete("t-1");
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1", "t-4"]);
+});
+
+test("#16: focus is never guessed: an Orca without it, a changed binding, a failed focus or an incomplete list create as before; focused:false creates nothing", async () => {
+  const older = setup(); // no terminal.list / terminal.focus: v0.1.0 behaviour, one console per click
+  for (let i = 0; i < 2; i++) expect(await older.instance.open({ kind: "console", snapshot: older.snapshot("ws-a", older.root) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(older.host.terminals).toHaveLength(2); expect(older.host.calls).not.toContain("terminal.list");
+
+  const moved = setup(); moved.host.terminalFocus = true;
+  expect((await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.root) })).status).toBe("terminal_created");
+  moved.fake.setRoster([{ ...moved.rows[0]!, path: moved.other }, moved.rows[1]!]); // same id, another folder: the old snapshot is refused, a fresh one does not reuse the old console
+  expect(await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.root) })).toMatchObject({ ok: false, refusal: "changed" });
+  expect(await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.other) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(moved.host.focused).toEqual([]);
+
+  const failing = setup(); failing.host.terminalFocus = true; failing.host.focusResult = "throw";
+  for (const status of ["terminal_created", "terminal_created"]) expect((await failing.instance.open({ kind: "console", snapshot: failing.snapshot("ws-a", failing.root) })).status).toBe(status);
+
+  const cut = setup(); cut.host.terminalFocus = true;
+  expect((await cut.instance.open({ kind: "console", snapshot: cut.snapshot("ws-a", cut.root) })).status).toBe("terminal_created");
+  cut.host.live.delete("t-1"); cut.host.listTruncated = true; // not listed, but the list is incomplete: unknown, so it creates rather than claim the old one is gone or live
+  expect((await cut.instance.open({ kind: "console", snapshot: cut.snapshot("ws-a", cut.root) })).status).toBe("terminal_created");
+
+  const busy = setup(); busy.host.terminalFocus = true; busy.host.focusResult = false;
+  expect((await busy.instance.open({ kind: "console", snapshot: busy.snapshot("ws-a", busy.root) })).status).toBe("terminal_created");
+  expect(await busy.instance.open({ kind: "console", snapshot: busy.snapshot("ws-a", busy.root) })).toEqual({ ok: true, status: "terminal_open" });
+  expect(busy.host.terminals).toHaveLength(1);
+  // the terminal id stays in the worker: nothing returned or logged carries it
+  expect(JSON.stringify(busy.logs)).not.toContain("t-1");
+});
+
+test("#16: the remote command quotes the folder on that host, and anything but a POSIX absolute folder keeps the plain command", () => {
+  expect(companion.remoteCommand("/srv/my project")).toBe("cd '/srv/my project' && 'ahub' 'console'");
+  expect(companion.remoteCommand("/srv/it's $(x) `y`")).toBe("cd '/srv/it'\\''s $(x) `y`' && 'ahub' 'console'");
+  for (const bad of ["relative/dir", "C:\\work", "/srv/a\nrm -rf /", "/srv/a\u0000b", "", null]) expect(companion.remoteCommand(bad)).toBe("'ahub' 'console'");
 });

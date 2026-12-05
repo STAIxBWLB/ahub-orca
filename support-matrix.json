@@ -17,7 +17,7 @@
       "verdict": "unsupported",
       "receipt": "receipts/remote.md",
       "reason": "No remote receipt. A workspace whose host id is not declared to be this Mac is refused before anything runs, and the person is shown the existing remote console command to run on that host. A remote loopback link is never opened locally.",
-      "behaviour": "Refused with `remote`; the manual command is `'ahub' 'console'`, to run on the workspace's own host."
+      "behaviour": "Refused with `remote`; the manual command is `cd '<folder>' && 'ahub' 'console'` with the workspace's folder there (#16), to copy and run on the workspace's own host."
     },
     {
       "id": "windows-desktop",

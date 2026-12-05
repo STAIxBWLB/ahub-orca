@@ -21,7 +21,7 @@
     { "id": "workspace.open", "surface": "worker", "permission": "workspace:write", "declaration": "installed", "native": "not-run" },
     { "id": "shell.openExternal", "surface": "panel,editor", "permission": "desktop-user-gesture", "declaration": "installed", "native": "not-run" },
     { "id": "terminal.create", "surface": "worker", "permission": "terminal:send", "declaration": "installed", "native": "not-run", "explicitActionOnly": true },
-    { "id": "existing-terminal-focus", "surface": "none", "permission": "none", "declaration": "no-documented-mapping", "native": "unsupported", "fallback": "workspace-navigation-or-manual-command" }
+    { "id": "existing-terminal-focus", "surface": "worker", "permission": "workspace:read+workspace:write", "declaration": "installed-host-api-1.7", "native": "not-run", "scope": "companion-created-terminals-only", "methods": ["terminal.list", "terminal.focus"], "fallback": "create-console" }
   ],
   "combinations": [
     { "host": "macOS-local", "state": "declaration-only", "native": "not-run" },
@@ -38,6 +38,7 @@
   "automaticFocusedSelection": "unsupported",
   "installedCompanion": false,
   "runtimeChanged": false,
+  "terminalFocusRecheck2": { "issue": 16, "recordedAt": "2026-12-05", "installedCliVersion": "1.4.290", "hostApi": "1.7", "firstOrca": "1.4.259", "verdict": "supported-for-own-terminals", "terminalIdToCliHandle": "unproven-and-unused", "guard": "orca.host.has", "sources": ["plugins/types/orca-host.d.ts (installed 1.4.290)", "https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md"] },
   "terminalFocusRecheck": {
     "stage": "O4",
     "recordedAt": "2026-11-09",

@@ -75,11 +75,16 @@ export function parseSettings(raw) {
   return { localHostIds: ids, nullHostIsLocal: settings.trustNullHostAsLocal === true, ahubPath: ahubValid && ahub !== "" ? ahub : undefined, ahubInvalid: !ahubValid };
 }
 
-/** The one command shown for a workspace on another host: the existing remote console, as fixed words to run there. Never a link, never a project path. */
 /** Orca's own id for the machine it runs on (`orca host list`: kind `local`, "this machine"). The trusted worker runs on that same host, so it is this Mac without any setting. */
 export const ORCA_LOCAL_HOST = "local";
 
+/** The command shown for a workspace on another host: the existing remote console, as fixed words to run there. Never a link. */
 export const REMOTE_COMMAND = terminalCommand(["ahub", "console"]);
+/**
+ * The same command scoped to the workspace's folder on its own host (#16), for the person to copy and run there. Only a POSIX absolute folder is used (readInventory already refused every
+ * control character, so no newline or NUL reaches it), single-quoted like every other word; anything else keeps the plain command. It is shown and copied, never run here.
+ */
+export const remoteCommand = root => typeof root === "string" && root.startsWith("/") && !CONTROL.test(root) ? `cd ${shellQuote(root)} && ${REMOTE_COMMAND}` : REMOTE_COMMAND;
 
 /** The default canonicalizer: this machine's own real path. A remote path is never resolved here, because a remote host is refused before it is reached. */
 export const canonicalizeHere = path => realpathSync(path);
@@ -111,7 +116,7 @@ export function bindWorkspace(rawInventory, id, ctx) {
   return row ? bindRow(row, ctx) : refuse("missing");
 }
 
-const same = (a, b) => a.id === b.id && a.hostId === b.hostId && a.root === b.root && a.kind === b.kind;
+export const same = (a, b) => a.id === b.id && a.hostId === b.hostId && a.root === b.root && a.kind === b.kind;
 /** The snapshot the person selected, as a panel sends it back: only its four closed fields, nothing else. */
 export function readSnapshot(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;

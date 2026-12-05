@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Console focus (#16): Open console and Open family console show the terminal they created earlier, instead of opening a second one, while Orca still lists it in the same workspace and the workspace binding is unchanged. Uses Orca host API 1.7 `terminal.list` and `terminal.focus` (Orca 1.4.259 or newer, checked with `orca.host.has`), which fall under the `workspace:read` and `workspace:write` capabilities already granted: no new capability, and `engines.orca` stays `>=1.4.252`. Terminal ids stay in worker memory. On an older Orca every click creates a terminal, as before.
+- Remote rows (#16): a workspace refused as `remote` now carries `cd '<folder>' && 'ahub' 'console'` with its folder on that host, single-quoted, for Copy command. Only a POSIX absolute folder is used; anything else, and `unsupported_platform`, keep the plain `'ahub' 'console'`. Nothing of it runs on this Mac.
 - Fix (#12): workspaces on Orca's own `local` host (the machine Orca and this plugin run on, per `orca host list`) are this Mac without any setting. Before, every workspace was refused as remote until "Host ids that mean this Mac" was filled, so a fresh install could open nothing. That setting is now "Other host ids that mean this Mac" and is usually left empty; SSH and unknown host ids, and a missing host id, are still refused as before.
 
 ## 0.1.0

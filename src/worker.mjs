@@ -2,7 +2,7 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, remoteCommand, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
 
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
@@ -11,6 +11,12 @@ export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboa
 const PROJECTS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 4 * 1024 * 1024 });
 /** What `ahub` prints, as its first words, when no hub runs for the project (src/hub/control-client.ts). Tested as a prefix and never returned. */
 const NO_HUB_PREFIX = "ahub: no hub running for ";
+/** What an open of a console says, by status. The panel holds the same words. */
+export const TERMINAL_SENTENCES = Object.freeze({
+  terminal_created: "A terminal was created in the workspace and is running the command. Select its tab to see it.",
+  terminal_focused: "The console this panel opened earlier is still running; it is now shown.",
+  terminal_open: "The console this panel opened earlier is still running in the workspace. Select its tab to see it.",
+});
 
 /** Strict input: exactly these keys, each a plain own data property. A panel is the plugin's own code, but a request is still untrusted until read. */
 function exact(value, keys) {
@@ -50,13 +56,42 @@ export function createCompanion(ports) {
     // Display only: names and branches label a row, they never select one. A row that cannot be bound says why, so it can still be seen but not chosen.
     const rows = read.rows.map(row => {
       const bound = bindWorkspaceRow(row, ctx);
-      return { id: row.id, name: row.name, branch: row.branch, kind: row.kind, hostId: row.hostId, root: bound.ok ? bound.binding.root : row.path, selectable: bound.ok, ...(bound.ok ? {} : (({ refusal, guidance, command }) => command ? { refusal, guidance, command } : { refusal, guidance })(withCommand(bound))) };
+      return { id: row.id, name: row.name, branch: row.branch, kind: row.kind, hostId: row.hostId, root: bound.ok ? bound.binding.root : row.path, selectable: bound.ok, ...(bound.ok ? {} : (({ refusal, guidance, command }) => command ? { refusal, guidance, command } : { refusal, guidance })(withCommand(bound, row))) };
     });
     return done("workspaces.list", { ok: true, rows });
   }
   const bindWorkspaceRow = (row, ctx) => bindWorkspace({ workspaces: [row], truncated: false }, row.id, ctx);
-  // The refusals whose sentence tells the person to run the console themselves carry that command as fixed words, so the panel can offer to copy it without holding any command text of its own.
-  const withCommand = refusal => refusal.refusal === "remote" || refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
+  // The refusals whose sentence tells the person to run the console themselves carry that command, so the panel can offer to copy it without holding any command text of its own. A listed
+  // remote row also names its folder on that host (#16); an unsupported platform keeps the plain words, because POSIX quoting is not right for its shell.
+  const withCommand = (refusal, row) => refusal.refusal === "remote" ? { ...refusal, command: row ? remoteCommand(row.path) : REMOTE_COMMAND }
+    : refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
+
+  // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Memory only: never stored, logged or returned. A console is
+  // focused again only while Orca still lists its terminal in the same workspace and the binding is unchanged; otherwise the entry is dropped and a new console is created as before.
+  // ponytail: two clicks before the first create returns still make two consoles; serialize per key if that is ever seen.
+  const consoles = new Map();
+  /** true: Orca lists the terminal in that workspace; false: it does not (and the list is complete); undefined: unknown, so the caller creates a console as before. */
+  async function listed(workspaceId, terminalId) {
+    try {
+      const got = await ports.host.call("terminal.list", { workspaceId });
+      if (!got || !Array.isArray(got.terminals)) return undefined;
+      if (got.terminals.some(t => t && t.id === terminalId)) return true;
+      return got.truncated === false ? false : undefined;
+    } catch { return undefined; }
+  }
+  /** Focus the console this worker made for the same kind and binding, if Orca still lists it. Returns a status, or undefined to create one. */
+  async function focusKnown(kind, binding) {
+    const key = kind + "\n" + binding.id, known = consoles.get(key);
+    if (!known) return undefined;
+    if (!same(known.binding, binding)) { consoles.delete(key); return undefined; }
+    if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
+    const live = await listed(binding.id, known.terminalId);
+    if (live !== true) { if (live === false) consoles.delete(key); return undefined; }
+    let result;
+    try { result = await ports.host.call("terminal.focus", { terminalId: known.terminalId }); } catch { consoles.delete(key); return undefined; }
+    // `focused: false` means a newer focus request won or the window did not move: the console still runs, so a second one is never created for it.
+    return result?.focused === true ? "terminal_focused" : "terminal_open";
+  }
 
   async function bind(input) {
     const value = exact(input, ["id"]);
@@ -84,7 +119,10 @@ export function createCompanion(ports) {
       const result = await runCli(ports.spawnCli, entry);
       return done("entry.open", result);
     }
-    // Console and family console: show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.
+    // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
+    const again = await focusKnown(value.kind, verified.binding);
+    if (again) return done("entry.open", { ok: true, status: again });
+    // Otherwise show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.
     if (!ports.host.has("workspace.open") || !ports.host.has("terminal.create")) return done("entry.open", { ...refuse("not_offered"), command: terminalCommand(entry.argv) });
     try {
       await ports.host.call("workspace.open", { workspaceId: entry.workspaceId });
@@ -96,7 +134,8 @@ export function createCompanion(ports) {
       const fresh = verifyBinding(verified.binding, freshInventory, freshContext);
       if (!fresh.ok) return done("entry.open", fresh);
       const terminal = entryFor(value.kind, fresh.binding, freshContext.settings);
-      await ports.host.call("terminal.create", { workspaceId: terminal.workspaceId, title: terminal.title, command: terminalCommand(terminal.argv) });
+      const created = await ports.host.call("terminal.create", { workspaceId: terminal.workspaceId, title: terminal.title, command: terminalCommand(terminal.argv) });
+      if (typeof created?.terminalId === "string" && created.terminalId.length > 0) consoles.set(value.kind + "\n" + fresh.binding.id, { binding: fresh.binding, terminalId: created.terminalId });
     } catch { return done("entry.open", { ...refuse("not_offered"), command: terminalCommand(entry.argv) }); }
     return done("entry.open", { ok: true, status: "terminal_created" });
   }
@@ -223,7 +262,7 @@ export function createCompanion(ports) {
     }
     const result = await open({ kind, snapshot: recall_.selection });
     if (!result.ok) return sentence(result);
-    if (result.status === "terminal_created") return "A terminal was created in the workspace and is running the command. Select its tab to see it.";
+    if (TERMINAL_SENTENCES[result.status]) return TERMINAL_SENTENCES[result.status];
     if (result.status === "link") return "ahub printed a one-time link, which a command cannot open. Open the dashboard from the agent-hub panel.";
     return "The dashboard was opened by ahub in your browser.";
   }

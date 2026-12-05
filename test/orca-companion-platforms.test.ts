@@ -73,7 +73,8 @@ test("AC8: every receipt a combination names exists and says NOT RUN, with ids-a
 test("AC8: a remote workspace is refused before anything runs, shows the existing remote console command, and no link is opened locally", async () => {
   const s = setup({ hostId: "ssh-box" });
   const listed = (await s.instance.list()).rows[0];
-  expect(listed).toMatchObject({ selectable: false, refusal: "remote", command: "'ahub' 'console'" }); expect(JSON.stringify(listed.command)).not.toContain(s.root);
+  // #16: the listed row names its folder on that host, single-quoted, for the person to copy and run there; nothing of it runs here
+  expect(listed).toMatchObject({ selectable: false, refusal: "remote", command: `cd ${companion.shellQuote(s.root)} && 'ahub' 'console'` });
   for (const kind of ["dashboard", "console", "family"]) {
     const r = await s.instance.open({ kind, snapshot: s.snapshot });
     expect(r).toMatchObject({ ok: false, refusal: "remote", command: "'ahub' 'console'" });

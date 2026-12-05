@@ -6,7 +6,7 @@ commit, a remote workspace is refused: nothing runs on this Mac and no loopback 
 
 What is already true without a receipt (checked against fixtures, in `test/orca-companion-platforms.test.ts`):
 a workspace whose host id is not listed as this Mac is refused with `remote`, before `ahub` runs, and the person
-is shown `'ahub' 'console'` to run on that host.
+is shown `cd '<folder>' && 'ahub' 'console'` (its folder on that host, single-quoted; #16) to run on that host.
 
 Needs the person's machines and accounts, so it is person-run. Record ids and counts only, never a host name,
 path, link or terminal content.

@@ -18,7 +18,7 @@ A panel in Orca's right sidebar lists Orca's workspaces. You select one, and it 
 | Button | What happens | Where it runs |
 | --- | --- | --- |
 | Open dashboard | the worker runs `ahub ui` (no other argument) with the selected folder as its working directory. ahub opens its own browser. If ahub only prints a one-time link, the panel shows an "Open the link" button; clicking it is the gesture Orca requires to open it | a short-lived child of the plugin worker |
-| Open console | Orca creates a terminal in that workspace running `'ahub' 'console'` | a terminal you can see and close |
+| Open console | Orca creates a terminal in that workspace running `'ahub' 'console'`; clicking again shows that terminal while it is open (#16) | a terminal you can see and close |
 | Open family console | the same, running `'acon' 'ui'` | a terminal you can see and close |
 
 It never approves, assigns, completes, retries, stops or upgrades anything, starts a hub, or
@@ -46,11 +46,17 @@ There is no poller, no timer that reads status, and no transcript or terminal ou
 call re-verifies the exact workspace binding first, so a changed, missing, remote or re-pointed workspace is
 refused before `ahub` runs.
 
-**There is no terminal focus.** The [O4 recheck](../host-contract-v1.md#terminal-focus-recheck-o4-2026-11-09)
-on installed Orca 1.4.254 still found no documented mapping from a plugin terminal id to an
-`orca terminal switch` handle, so this companion never calls `orca terminal switch`, never reads a terminal
-and never replaces one. The console buttons always create a new terminal; to reach an existing one, select its
-tab in Orca or run `ahub console` yourself. Verified focus stays unsupported until a mapping is proven.
+**Terminal focus is limited to the companion's own consoles (#16).** The [O4 recheck](../host-contract-v1.md#terminal-focus-recheck-o4-2026-11-09)
+on Orca 1.4.254 found no way to focus a terminal. Host API 1.7 (Orca 1.4.259) added `terminal.list`
+(`workspace:read`) and `terminal.focus` (`workspace:write`), both under capabilities already granted
+([second recheck](../host-contract-v1.md#terminal-focus-recheck-2-16-2026-12-05)). The worker keeps, in memory
+for this worker session, the terminal id `terminal.create` returned for each console kind and workspace,
+with the binding it was created for. On the next click for the same kind and the same re-verified binding,
+if `terminal.list` still lists that id in that workspace, it calls `terminal.focus` instead of creating a
+second console (`terminal_focused`, or `terminal_open` when Orca answers `focused: false`). Not listed in a
+complete list, a changed binding, a failed focus, or an Orca without these methods (`orca.host.has`): the id
+is dropped and a console is created as before; an incomplete list creates without dropping. It never calls
+`orca terminal switch`, never reads or types into a terminal, and never finds a console it did not create.
 
 ## Selection is exact
 
@@ -76,7 +82,8 @@ secret or the log. The worker's log lines are a handler name and a closed code (
 `entry.open: missing`). The plugin's own storage (`storage:own`, #5 U4) holds one value, the
 selected workspace's `{id, hostId, root, kind}`, written by the worker only after it verifies them
 against a fresh inventory and dropped when they no longer verify. A one-time link is held in memory
-until it is used or 55 seconds pass (ahub's own expires after 60), then dropped. The worker requests
+until it is used or 55 seconds pass (ahub's own expires after 60), then dropped. The console terminal ids
+are held in worker memory only and never leave the worker. The worker requests
 no secrets capability.
 
 ## Capabilities asked for
@@ -146,7 +153,7 @@ not been run. No identity check is loosened for any combination.
 | Combination | Verdict | What happens | Receipt (person-run, NOT RUN) |
 | --- | --- | --- | --- |
 | `macos-local-desktop` | fixture only | everything above, checked against fixtures and real scripts | [native-receipt.md](../native-receipt.md) |
-| `remote-workspace` | unsupported | a workspace whose host id is not declared to be this Mac is refused before anything runs; you are shown `'ahub' 'console'` to run on that host; a remote loopback link is never opened locally | [receipts/remote.md](../receipts/remote.md) |
+| `remote-workspace` | unsupported | a workspace whose host id is not declared to be this Mac is refused before anything runs; you are shown `cd '<folder>' && 'ahub' 'console'` with its folder there (#16) to run on that host; a remote loopback link is never opened locally | [receipts/remote.md](../receipts/remote.md) |
 | `windows-desktop` | unsupported | every workspace is refused with `unsupported_platform` and nothing runs: the entries build a POSIX-quoted command line and expect an `ahub` executable | [receipts/windows.md](../receipts/windows.md) |
 | `browser-or-mobile-client` | unsupported | where the client has no external navigation, no link is held or shown; it says to run `ahub ui` on the machine that runs the project. Mobile is **not** inferred from SSH reachability or from Orca offering mobile pairing | [receipts/browser-mobile.md](../receipts/browser-mobile.md) |
 | `linux-desktop` | unsupported | never exercised and not claimed | none |
