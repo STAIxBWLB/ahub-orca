@@ -3,7 +3,8 @@
 A release is a Git tag `v<version>` on `main`. Orca installs from the tag, so a tag is permanent for
 anyone who installed it. Tagging needs the person's consent.
 
-1. On a branch, set the same `<version>` in `orca-plugin.json` and `package.json`.
+1. On a branch, set the same `<version>` in `orca-plugin.json`, `package.json`, the panel's header and footer
+   (`panel/index.html`, checked by the panel tests) and the README install lines.
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>` and write a "New in <version>" summary
    of what a user notices first. Add the version's row to `COMPATIBILITY.md`.
 3. Run the checks and keep their output for the receipt:
