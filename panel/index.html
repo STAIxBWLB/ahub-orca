@@ -36,7 +36,7 @@
   button:not([disabled]):active { transform: translateY(1px); }
   button:focus-visible, li.row:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--orca-ring, var(--orca-primary)); outline-offset: 1px; }
   html { scroll-padding-bottom: var(--dock-height, 140px); } /* a row moved to with the arrow keys is never left under the dock */
-  #dock { position: sticky; bottom: 0; max-height: 60vh; overflow-y: auto; margin: auto -12px 0; flex: none; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
+  #dock { position: sticky; bottom: 0; box-sizing: border-box; max-height: 60vh; overflow-y: auto; margin: auto -12px 0; flex: none; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
@@ -46,7 +46,7 @@
   li.row .badge { margin-left: 6px; }
   #cmdbox { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
   #cmdbox[hidden] { display: none; }
-  #statusbox { margin-top: 8px; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); background: var(--orca-card); }
+  #statusbox { margin-top: 8px; box-sizing: border-box; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); background: var(--orca-card); }
   .badge { display: inline-block; padding: 0 6px; margin-right: 6px; font-size: 11px; line-height: 18px; border-radius: 9px; border: 1px solid var(--orca-border); color: var(--orca-muted-foreground); background: var(--orca-muted); }
   .badge.good { color: var(--orca-primary-foreground); background: var(--orca-primary); border-color: var(--orca-primary); }
   .badge.bad { color: var(--orca-destructive, #c0392b); background: transparent; border-color: var(--orca-destructive, #c0392b); }
