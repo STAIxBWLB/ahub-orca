@@ -36,8 +36,9 @@ contents, one-time links or task text in this file: ids and counts only.
    Orca shows none of your plugins or workspaces (first-run onboarding, `iorca plugin list` shows only bundled
    plugins), then continue. If you cannot confirm isolation, stop and record that here. In the steps below,
    every `orca` command runs as `iorca` (the `--version` in step 2 too). When done, stop that Orca by its process id,
-   then its terminal host, which can outlive it, by the full folder path (no pattern, no prefix of another folder):
-   `kill "$ORCA_PID"; ps -axo pid=,args= | awk -v p="$T/daemon-host/" 'index($0, p) && $2 !~ /(^|\/)awk$/ { print $1 }' | xargs kill`.
+   then its terminal host, which can outlive it: the only processes whose program file lies inside the
+   throwaway folder (a process that merely names a path there is left alone):
+   `kill "$ORCA_PID"; ps -axo pid=,comm= | awk -v p="$T/daemon-host/" '{ c = $0; sub(/^ *[0-9]+ /, "", c) } index(c, p) == 1 { print $1 }' | xargs kill`.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
