@@ -68,9 +68,11 @@ It is not listed in a plugin catalog yet.
 
 1. Open **agent-hub** from the layers icon in Orca's right sidebar.
 2. Select a workspace: click its row, or move with the arrow keys and press Enter. The row shows its name,
-   branch, real folder and host, and a **hub running** or **hub stopped** badge when the folder is an
-   agent-hub project. With more than 8 workspaces, type in the filter box to narrow the list.
-3. Choose **Open console**, **Open dashboard**, **Open family console** or **Show status**.
+   its branch when that differs from the name, its real folder (the home folder as `~`, a long path cut at the
+   start; hover the row for the full path) and host, and a **hub running** or **hub stopped** badge when the
+   folder is an agent-hub project. With more than 8 workspaces, type in the filter box to narrow the list.
+3. Choose **Open console**, **Open dashboard**, **Open family console** or **Show status**. These buttons and
+   the result stay pinned to the bottom of the panel, however long the list is.
 
 Open console creates a new terminal in the background; select its tab to see it. Clicking Open console (or
 Open family console) again shows the terminal it created, as long as that terminal is still open, instead of
