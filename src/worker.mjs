@@ -2,7 +2,7 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, remoteCommand, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, remoteCommand, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
 
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
@@ -63,12 +63,16 @@ export function createCompanion(ports) {
   const bindWorkspaceRow = (row, ctx) => bindWorkspace({ workspaces: [row], truncated: false }, row.id, ctx);
   // The refusals whose sentence tells the person to run the console themselves carry that command, so the panel can offer to copy it without holding any command text of its own. A listed
   // remote row also names its folder on that host (#16); an unsupported platform keeps the plain words, because POSIX quoting is not right for its shell.
+  /** The inventory row with this id, for a refusal's command only; undefined when the inventory is unreadable. */
+  const rowOf = (raw, id) => { const read = raw === undefined ? undefined : readInventory(raw); return read?.ok ? read.rows.find(row => row.id === id) : undefined; };
   const withCommand = (refusal, row) => refusal.refusal === "remote" ? { ...refusal, command: row ? remoteCommand(row.path) : REMOTE_COMMAND }
     : refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
 
   // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Held in worker memory: never written to storage, a setting or this plugin's log, and never returned to the panel (Orca's own audit log records the host calls, ids included). Each key
   // keeps the ids it created, newest last, until a complete `terminal.list` of that workspace no longer lists them, so an id an incomplete list could not rule out stays a candidate.
   const consoles = new Map();
+  // Keyed by kind and the whole binding, so a workspace id that moves away and back still finds the consoles made for its original binding.
+  const consoleKey = (kind, binding) => JSON.stringify([kind, binding.id, binding.hostId, binding.root, binding.kind]);
   const RECHECK = Symbol("recheck");
   const verifiedNow = async binding => {
     const ctx = await context();
@@ -92,10 +96,9 @@ export function createCompanion(ports) {
    * asked of the host; or RECHECK to create one after the host was asked, because the workspace can change while the host answers. For the same reason the binding is verified again after
    * the list, right before the focus.
    */
-  async function focusKnown(key, binding) {
-    const known = consoles.get(key);
+  async function focusKnown(kind, binding) {
+    const key = consoleKey(kind, binding), known = consoles.get(key);
     if (!known) return undefined;
-    if (!same(known.binding, binding)) { consoles.delete(key); return undefined; }
     if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
     let got;
     try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return RECHECK; }
@@ -113,12 +116,11 @@ export function createCompanion(ports) {
     // `focused: false` means a newer focus request won or the window did not move: the terminal is still open, so a second console is never created for it.
     return { ok: true, status: result?.focused === true ? "terminal_focused" : "terminal_open" };
   }
-  const track = (key, binding, terminalId) => {
+  const track = (kind, binding, terminalId) => {
     if (typeof terminalId !== "string" || terminalId.length === 0) return;
-    const known = consoles.get(key);
-    const ids = known && same(known.binding, binding) ? known.ids.filter(id => id !== terminalId) : [];
+    const key = consoleKey(kind, binding), ids = (consoles.get(key)?.ids ?? []).filter(id => id !== terminalId);
     // No cap: an id leaves only when a complete list no longer shows it, so one still open is never forgotten. The list grows only by the person's clicks while Orca's lists stay cut short.
-    consoles.set(key, { binding, ids: [...ids, terminalId] });
+    consoles.set(key, { ids: [...ids, terminalId] });
   };
 
   async function bind(input) {
@@ -141,7 +143,7 @@ export function createCompanion(ports) {
     if (raw === undefined) return done("entry.open", refuse("inventory_unavailable"));
     const verified = verifyBinding(value.snapshot, raw, ctx);
     // A workspace on another host is never run here and its loopback link is never opened here: the person gets the existing remote console command to run there.
-    if (!verified.ok) return done("entry.open", withCommand(verified));
+    if (!verified.ok) return done("entry.open", withCommand(verified, rowOf(raw, value.snapshot.id)));
     const entry = entryFor(value.kind, verified.binding, ctx.settings);
     if (entry.via === "cli") {
       const result = await runCli(ports.spawnCli, entry);
@@ -150,13 +152,14 @@ export function createCompanion(ports) {
     // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
     const key = value.kind + "\n" + verified.binding.id;
     // A workspace that turned remote while this waited or ran still gets the command to run there.
-    return done("entry.open", withCommand(await oneAtATime(key, waited => openConsole(key, value.kind, verified.binding, entry, waited))));
+    const outcome = await oneAtATime(key, waited => openConsole(value.kind, verified.binding, entry, waited));
+    return done("entry.open", outcome.refusal === "remote" ? withCommand(outcome, rowOf(await inventory(), verified.binding.id)) : withCommand(outcome));
   }
 
-  async function openConsole(key, kind, binding, entry, waited) {
+  async function openConsole(kind, binding, entry, waited) {
     // A request that waited behind another one for this key verifies the workspace again before anything is shown, focused or created.
     if (waited) { const now = await verifiedNow(binding); if (!now.ok) return now; }
-    const again = await focusKnown(key, binding);
+    const again = await focusKnown(kind, binding);
     if (again === RECHECK) { const now = await verifiedNow(binding); if (!now.ok) return now; }
     else if (again) return again;
     // Otherwise show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.
@@ -172,7 +175,7 @@ export function createCompanion(ports) {
       if (!fresh.ok) return fresh;
       const terminal = entryFor(kind, fresh.binding, freshContext.settings);
       const created = await ports.host.call("terminal.create", { workspaceId: terminal.workspaceId, title: terminal.title, command: terminalCommand(terminal.argv) });
-      track(key, fresh.binding, created?.terminalId);
+      track(kind, fresh.binding, created?.terminalId);
     } catch { return { ...refuse("not_offered"), command: terminalCommand(entry.argv) }; }
     return { ok: true, status: "terminal_created" };
   }

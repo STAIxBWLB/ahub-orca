@@ -50,8 +50,9 @@ refused before `ahub` runs.
 on Orca 1.4.254 found no way to focus a terminal. Host API 1.7 (Orca 1.4.259) added `terminal.list`
 (`workspace:read`) and `terminal.focus` (`workspace:write`), both under capabilities already granted
 ([second recheck](../host-contract-v1.md#terminal-focus-recheck-2-16-2026-12-05)). The worker keeps, in memory
-for this worker session, the terminal ids `terminal.create` returned for each console kind and workspace (newest
-last, no cap), with the binding they were created for. On the next click for the same kind and binding,
+for this worker session, the terminal ids `terminal.create` returned, keyed by console kind and the exact
+binding (id, host, root, kind), newest last, no cap, so a workspace id that points elsewhere and back still
+finds the consoles made for its original binding. On the next click for the same kind and binding,
 it asks `terminal.list` for that workspace, verifies the binding again against a fresh inventory, and calls
 `terminal.focus` on the newest tracked id still listed instead of creating a second console
 (`terminal_focused`, or `terminal_open` when Orca answers `focused: false`; either way the terminal is open,

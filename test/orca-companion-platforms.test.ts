@@ -77,8 +77,9 @@ test("AC8: a remote workspace is refused before anything runs, shows the existin
   expect(listed).toMatchObject({ selectable: false, refusal: "remote", command: `cd ${companion.shellQuote(s.root)} && 'ahub' 'console'` });
   for (const kind of ["dashboard", "console", "family"]) {
     const r = await s.instance.open({ kind, snapshot: s.snapshot });
-    expect(r).toMatchObject({ ok: false, refusal: "remote", command: "'ahub' 'console'" });
-    expect(JSON.stringify(r)).not.toContain(s.root); expect(JSON.stringify(r)).not.toMatch(/https?:\/\//);
+    // the open refusal names the same folder-scoped command as the listed row (#16); it is shown, never run
+    expect(r).toMatchObject({ ok: false, refusal: "remote", command: listed.command });
+    expect(JSON.stringify(r)).not.toMatch(/https?:\/\//);
   }
   expect(s.cli.calls).toHaveLength(0);
   expect(s.host.calls.filter(m => m === "workspace.open" || m === "terminal.create")).toEqual([]);
