@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>agent-hub</title>
 <style>
-  body { margin: 0; padding: 12px; font: 13px/1.45 system-ui, sans-serif; color: var(--orca-foreground); background: var(--orca-background); }
+  /* a column as tall as the panel, so the dock (margin-top: auto) rests on the bottom edge even under a short or filtered list */
+  body { display: flex; flex-direction: column; min-height: 100dvh; box-sizing: border-box; margin: 0; padding: 12px; font: 13px/1.45 system-ui, sans-serif; color: var(--orca-foreground); background: var(--orca-background); }
   h1 { font-size: 13px; margin: 0; display: flex; align-items: baseline; gap: 6px; }
   h2 { font-size: 12px; margin: 0 0 6px; }
   p, li { margin: 4px 0; }
@@ -15,6 +16,7 @@
   .bar { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
   input[type="search"] { flex: 1; min-width: 0; font: inherit; padding: 4px 8px; color: inherit; background: var(--orca-background); border: 1px solid var(--orca-input, var(--orca-border)); border-radius: var(--orca-radius, 6px); }
   ul { list-style: none; margin: 6px 0; padding: 0; }
+  #rows { margin-top: 0; } /* flex items keep both margins: the bar's 8px is enough above the list */
   li.row { border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); padding: 6px 8px; margin: 4px 0; background: var(--orca-card); color: var(--orca-card-foreground); }
   li.row > div:first-child { overflow-wrap: anywhere; }
   .where { display: flex; gap: 8px; align-items: baseline; margin-top: 2px; min-width: 0; }
@@ -34,7 +36,7 @@
   button:not([disabled]):active { transform: translateY(1px); }
   button:focus-visible, li.row:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--orca-ring, var(--orca-primary)); outline-offset: 1px; }
   html { scroll-padding-bottom: var(--dock-height, 140px); } /* a row moved to with the arrow keys is never left under the dock */
-  #dock { position: sticky; bottom: 0; max-height: 60vh; overflow-y: auto; margin: 8px -12px 0; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
+  #dock { position: sticky; bottom: 0; max-height: 60vh; overflow-y: auto; margin: auto -12px 0; flex: none; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
@@ -44,7 +46,7 @@
   li.row .badge { margin-left: 6px; }
   #cmdbox { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
   #cmdbox[hidden] { display: none; }
-  #statusbox { margin-bottom: 8px; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); background: var(--orca-card); }
+  #statusbox { margin-top: 8px; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); background: var(--orca-card); }
   .badge { display: inline-block; padding: 0 6px; margin-right: 6px; font-size: 11px; line-height: 18px; border-radius: 9px; border: 1px solid var(--orca-border); color: var(--orca-muted-foreground); background: var(--orca-muted); }
   .badge.good { color: var(--orca-primary-foreground); background: var(--orca-primary); border-color: var(--orca-primary); }
   .badge.bad { color: var(--orca-destructive, #c0392b); background: transparent; border-color: var(--orca-destructive, #c0392b); }
@@ -74,12 +76,6 @@
   <ul id="offrows" aria-label="Workspaces not available on this Mac"></ul>
 </details>
 <div id="dock">
-<div id="statusbox" aria-live="polite" hidden>
-  <h2>Status</h2>
-  <p><span id="statebadge" class="badge"></span><span id="statusline"></span></p>
-  <ul id="statuspeers" aria-label="Peers"></ul>
-  <p class="note" id="statusnote"></p>
-</div>
 <div id="actions">
   <button id="console" type="button" class="primary" disabled>Open console</button>
   <button id="dashboard" type="button" disabled>Open dashboard</button>
@@ -89,6 +85,12 @@
 </div>
 <div id="status" role="status" aria-live="polite"></div>
 <div id="cmdbox" hidden><code id="cmd"></code><button id="copy" type="button">Copy command</button></div>
+<div id="statusbox" aria-live="polite" hidden>
+  <h2>Status</h2>
+  <p><span id="statebadge" class="badge"></span><span id="statusline"></span></p>
+  <ul id="statuspeers" aria-label="Peers"></ul>
+  <p class="note" id="statusnote"></p>
+</div>
 </div>
 <footer>
   <button id="help" type="button">Help</button>
