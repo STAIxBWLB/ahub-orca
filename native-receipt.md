@@ -40,7 +40,7 @@ contents, one-time links or task text in this file: ids and counts only.
    plugins), then continue. If you cannot confirm isolation, stop and record that here. In the steps below,
    every `orca` command runs as `iorca` (the `--version` in step 2 too). When done, stop that Orca with
    `kill "$ORCA_PID"`. Its terminal host can outlive it: list what still runs from the throwaway folder with
-   `ps -axo pid=,comm= | grep -F -- "$T/"`, look at each line, and stop only those with `kill <pid>`.
+   `ps -axo pid=,args= | grep -F -- "$T/" | grep -v grep`, look at each line, and stop only those with `kill <pid>`.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
