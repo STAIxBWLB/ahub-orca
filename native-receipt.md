@@ -24,8 +24,8 @@ contents, one-time links or task text in this file: ids and counts only.
 | --- | --- | --- |
 | 1 | `orca plugin validate .` and `orca plugin inspect .` | exit codes; the access shown matches README "Capabilities asked for" (yes / no) |
 | 2 | `orca plugin dev load .`, then `--approve <fingerprint>` | approval needed (yes / no); loaded (yes / no) |
-| 3 | In Settings, list this Mac's host id(s) under "Host ids that mean this Mac" (or turn on the missing-host option) | the host id Orca reports for your workspace is shown or null (state which, not the value) |
-| 4 | Open the agent-hub panel | the workspace is listed and selectable (yes / no); a refusal sentence if not |
+| 3 | Leave both host settings at their defaults ("Other host ids that mean this Mac" empty, "Treat a missing host id as this Mac" off) | the host id Orca reports for your workspace is `local`, another id, or null (state which; record no other value) |
+| 4 | Open the agent-hub panel | the workspace is listed and selectable (yes / no); a refusal sentence if not. A `local` workspace must be selectable with the defaults of step 3 (#12) |
 | 5 | Select the workspace, click **Open dashboard** | actions counted after selection: ___; browser opened by ahub (yes / no); a one-time link button appeared (yes / no); Orca consent prompt appeared (yes / no) |
 | 6 | Click **Open console** | actions counted after selection, including selecting the new terminal tab: ___; the existing console is visible (yes / no) |
 | 7 | Click **Open family console** | actions counted: ___; visible (yes / no) |

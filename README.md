@@ -137,7 +137,7 @@ Every refusal says what happened and runs nothing.
 
 | Code | The panel says | Do this |
 | --- | --- | --- |
-| `host_unknown` | Orca did not say which machine this workspace is on | set "Other host ids that mean this Mac", or turn on "Treat a missing host id as this Mac" if all workspaces are local, then click Refresh workspaces |
+| `host_unknown` | Orca left this workspace's host id empty | if every workspace with an empty host id is on this Mac, turn on "Treat a missing host id as this Mac", then click Refresh workspaces. "Other host ids that mean this Mac" does not help here: it lists ids, and this row has none |
 | `remote` | This workspace is on another host | run `ahub console` in a terminal on that host |
 | `cli_missing` | The ahub command was not found | set "ahub executable" to the absolute path of `ahub` |
 | `invalid_setting` | A plugin setting is not valid | "ahub executable" must be an absolute path to a file named `ahub` |
