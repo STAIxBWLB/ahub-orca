@@ -21,7 +21,7 @@
   /* the path keeps its tail: the ellipsis goes at the start, the full path is in the row's tooltip */
   .where .root { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; word-break: normal; color: var(--orca-muted-foreground); }
   .where .root bdi { direction: ltr; unicode-bidi: isolate; }
-  .where .host { flex: none; font-size: 11px; color: var(--orca-muted-foreground); }
+  .where .host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--orca-muted-foreground); }
   #rows li.row { cursor: pointer; }
   #rows li.row:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
   li.row[aria-selected="true"] { border-color: var(--orca-primary); box-shadow: inset 3px 0 0 var(--orca-primary); }
@@ -33,7 +33,8 @@
   button[disabled] { opacity: .5; cursor: default; }
   button:not([disabled]):active { transform: translateY(1px); }
   button:focus-visible, li.row:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--orca-ring, var(--orca-primary)); outline-offset: 1px; }
-  #dock { position: sticky; bottom: 0; margin: 8px -12px 0; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
+  html { scroll-padding-bottom: var(--dock-height, 140px); } /* a row moved to with the arrow keys is never left under the dock */
+  #dock { position: sticky; bottom: 0; max-height: 60vh; overflow-y: auto; margin: 8px -12px 0; padding: 8px 12px 10px; background: var(--orca-background); border-top: 1px solid var(--orca-border); }
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
@@ -229,7 +230,7 @@ function rowLines(li, row) {
   li.firstTitle = title; li.binding = { id: row.id, hostId: row.hostId, root: row.root, kind: row.kind }; li.shown = { name: row.name, branch: row.branch ?? null };
   const where = document.createElement("div"), root = document.createElement("span"), path = document.createElement("bdi"), host = document.createElement("span");
   where.className = "where"; root.className = "root"; host.className = "host";
-  path.textContent = row.root.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~"); root.append(path);
+  path.textContent = row.root; root.append(path);
   host.textContent = row.hostId ?? "no host id";
   where.append(root, host);
   li.title = row.root + "\nhost: " + (row.hostId ?? "not stated") + ", " + row.kind;
@@ -392,6 +393,9 @@ if (typeof orca.on === "function") {
   for (const name of ["workspace.created", "workspace.removed"]) orca.on(name, () => { void refresh({ keep: selected ?? eventKeep }); });
   orca.on("workspace.changed", payload => { focusedContext = payload && payload.context ? payload.context : null; markFocused(); });
 }
+// The dock's height is kept as the page's bottom scroll padding (see the html rule above).
+const dock = $("dock");
+if (dock && typeof ResizeObserver === "function") new ResizeObserver(() => document.documentElement.style.setProperty("--dock-height", dock.offsetHeight + "px")).observe(dock);
 refresh();
 </script>
 </body>

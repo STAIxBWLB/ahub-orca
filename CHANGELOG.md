@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Panel: compact rows (the branch only when it differs from the name, the folder on one line with the home folder as `~` and a long path cut at the start, the host on the same line, the full path on hover), and the actions, the status box and the result pinned to the panel's bottom edge so they stay in view under a long list. The buttons sit in a 2 by 2 grid and give press feedback.
+- Panel: compact rows (the branch only when it differs from the name, the folder on one line with a long path cut at the start, the host on the same line, the full path on hover), and the actions, the status box and the result pinned to the panel's bottom edge so they stay in view under a long list. The buttons sit in a 2 by 2 grid and give press feedback.
 
 ## 0.1.1
 
