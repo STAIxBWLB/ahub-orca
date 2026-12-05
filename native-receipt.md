@@ -10,10 +10,14 @@ contents, one-time links or task text in this file: ids and counts only.
 
 ## Before you start (isolation)
 
-1. Confirm how your installed Orca isolates a profile (a separate user-data directory). A pinned upstream
-   source recognizes an `ORCA_USER_DATA_PATH` environment variable, but that is **not verified on the installed
-   app**. Check it first: launch with a throwaway directory, confirm Orca shows none of your plugins or
-   workspaces, then continue. If you cannot confirm isolation, stop and record that here.
+1. Isolate a profile with a separate user-data directory. On Orca 1.4.290 (2026-12-05) `ORCA_USER_DATA_PATH`
+   alone does not separate the app: the launch hands over to the running Orca. What worked: start
+   `/Applications/Orca.app/Contents/MacOS/Orca --user-data-dir=<throwaway>` with `ORCA_USER_DATA_PATH=<throwaway>`,
+   and run both with no other `ORCA_*` variable (`env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> ...`):
+   a terminal inside Orca carries `ORCA_USER_DATA_PATH` and other `ORCA_*` variables of the everyday Orca, and the CLI
+   also follows `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` when they are set. Run the CLI the same way, by its full path since the clean `PATH` does not hold it: `env -i HOME="$HOME" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH=<throwaway> /Applications/Orca.app/Contents/Resources/bin/orca plugin list`. Use that form for every `orca` command meant for the isolated instance, including RELEASE.md step 6. For the steps below, start the app with `ahub`'s folder on that `PATH` (`PATH="$(dirname "$(command -v ahub)"):/usr/bin:/bin"`), or the panel cannot find `ahub`; RELEASE.md step 6 alone does not need it. Confirm Orca shows none of
+   your plugins or workspaces (first-run onboarding, `orca plugin list` shows only bundled plugins), then
+   continue. If you cannot confirm isolation, stop and record that here.
 2. Record: Orca version (`orca --version`), macOS version, ahub version (`ahub --version`).
 3. Have an initialized project whose hub is running (`ahub up`), registered as a workspace in that profile.
    The companion starts nothing and bootstraps nothing.
