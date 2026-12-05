@@ -66,10 +66,9 @@ export function createCompanion(ports) {
   const withCommand = (refusal, row) => refusal.refusal === "remote" ? { ...refusal, command: row ? remoteCommand(row.path) : REMOTE_COMMAND }
     : refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
 
-  // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Memory only: never stored, logged or returned. Each key
+  // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Held in worker memory: never written to storage, a setting or this plugin's log, and never returned to the panel (Orca's own audit log records the host calls, ids included). Each key
   // keeps the ids it created, newest last, until a complete `terminal.list` of that workspace no longer lists them, so an id an incomplete list could not rule out stays a candidate.
   const consoles = new Map();
-  const MAX_CANDIDATES = 8;
   const verifiedNow = async binding => {
     const ctx = await context();
     if (ctx.settings.ahubInvalid) return refuse("invalid_setting");
@@ -115,7 +114,8 @@ export function createCompanion(ports) {
     if (typeof terminalId !== "string" || terminalId.length === 0) return;
     const known = consoles.get(key);
     const ids = known && same(known.binding, binding) ? known.ids.filter(id => id !== terminalId) : [];
-    consoles.set(key, { binding, ids: [...ids, terminalId].slice(-MAX_CANDIDATES) });
+    // No cap: an id leaves only when a complete list no longer shows it, so one still open is never forgotten. The list grows only by the person's clicks while Orca's lists stay cut short.
+    consoles.set(key, { binding, ids: [...ids, terminalId] });
   };
 
   async function bind(input) {
@@ -146,7 +146,8 @@ export function createCompanion(ports) {
     }
     // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
     const key = value.kind + "\n" + verified.binding.id;
-    return done("entry.open", await oneAtATime(key, waited => openConsole(key, value.kind, verified.binding, entry, waited)));
+    // A workspace that turned remote while this waited or ran still gets the command to run there.
+    return done("entry.open", withCommand(await oneAtATime(key, waited => openConsole(key, value.kind, verified.binding, entry, waited))));
   }
 
   async function openConsole(key, kind, binding, entry, waited) {

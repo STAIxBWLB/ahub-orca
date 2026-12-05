@@ -50,8 +50,8 @@ refused before `ahub` runs.
 on Orca 1.4.254 found no way to focus a terminal. Host API 1.7 (Orca 1.4.259) added `terminal.list`
 (`workspace:read`) and `terminal.focus` (`workspace:write`), both under capabilities already granted
 ([second recheck](../host-contract-v1.md#terminal-focus-recheck-2-16-2026-12-05)). The worker keeps, in memory
-for this worker session, the terminal ids `terminal.create` returned for each console kind and workspace (at
-most 8, newest last), with the binding they were created for. On the next click for the same kind and binding,
+for this worker session, the terminal ids `terminal.create` returned for each console kind and workspace (newest
+last, no cap), with the binding they were created for. On the next click for the same kind and binding,
 it asks `terminal.list` for that workspace, verifies the binding again against a fresh inventory, and calls
 `terminal.focus` on the newest tracked id still listed instead of creating a second console
 (`terminal_focused`, or `terminal_open` when Orca answers `focused: false`; either way the terminal is open,
@@ -88,7 +88,9 @@ secret or the log. The worker's log lines are a handler name and a closed code (
 selected workspace's `{id, hostId, root, kind}`, written by the worker only after it verifies them
 against a fresh inventory and dropped when they no longer verify. A one-time link is held in memory
 until it is used or 55 seconds pass (ahub's own expires after 60), then dropped. The console terminal ids
-are held in worker memory only and never leave the worker. The worker requests
+are held in worker memory, never written to plugin storage, a setting or the plugin's log, and never
+returned to the panel; Orca's own audit log records the host calls (`terminal.create`, `terminal.focus`)
+with their ids. The worker requests
 no secrets capability.
 
 ## Capabilities asked for

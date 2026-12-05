@@ -453,3 +453,27 @@ test("#16: a queued open verifies the workspace again before it shows or creates
   expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]); // the queued one never switched workspaces
   expect(s.host.terminals).toHaveLength(0);
 });
+
+test("#16: a workspace that turns remote during the focus-or-create path is refused with the command to run there", async () => {
+  const s = setup();
+  s.host.duringWorkspaceOpen = async () => { s.fake.setRoster([{ ...s.rows[0]!, hostId: "far" }, s.rows[1]!]); };
+  expect(await s.instance.open({ kind: "console", snapshot: s.snapshot("ws-a", s.root) })).toMatchObject({ ok: false, refusal: "remote", command: "'ahub' 'console'" });
+  const f = setup(); f.host.terminalFocus = true;
+  const snap = f.snapshot("ws-a", f.root);
+  expect((await f.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  f.host.duringTerminalList = async () => { f.fake.setRoster([{ ...f.rows[0]!, hostId: "far" }, f.rows[1]!]); };
+  expect(await f.instance.open({ kind: "console", snapshot: snap })).toMatchObject({ ok: false, refusal: "remote", command: "'ahub' 'console'" });
+  expect(f.host.focused).toEqual([]);
+});
+
+test("#16: a console a cut-short list never ruled out is still found after many fallback creates", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  s.host.listTruncated = true; s.host.listOnly = [];
+  for (let i = 0; i < 10; i++) expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  for (let i = 2; i <= 11; i++) s.host.live.delete(`t-${i}`); // the fallback tabs are closed; t-1 never was
+  s.host.listTruncated = false; s.host.listOnly = undefined;
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(11);
+});

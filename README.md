@@ -121,7 +121,8 @@ The plugin asks for five capabilities, and nothing else:
   host, kind and real folder, written only after the worker verifies them and dropped once they no longer
   name the same workspace. No CLI output, one-time link, task text or credential is written to storage, a
   setting or the log. A one-time dashboard link is held in memory for at most 55 seconds, then dropped. The
-  ids of the console terminals the plugin created are held in memory only, until Orca stops the plugin.
+  ids of the console terminals the plugin created are held in the plugin's memory until Orca stops it, and never
+  written to its storage, settings or log. Orca's own audit log records the plugin's host calls, these ids included.
 - **Status is a closed projection.** Only counts, ids and fixed state words are copied out of `ahub status --json`;
   no task title, peer activity line, notice or path is read.
 - **Project badges read two fields.** When the list shows a workspace this Mac can open, the worker runs
