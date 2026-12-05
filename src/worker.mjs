@@ -89,9 +89,9 @@ export function createCompanion(ports) {
     return run;
   };
   /**
-   * Focus the newest console this worker made for the same kind and binding that Orca still lists in that workspace. Returns an outcome or a refusal; `undefined` to create one with nothing
-   * asked of the host; or RECHECK to create one after the host was asked, because the workspace can change while the host answers. For the same reason the binding is verified again after
-   * the list, right before the focus.
+   * Focus the newest console this worker made for the same kind and binding that Orca still lists in that workspace. Returns an outcome or a refusal; `undefined` to create one, with
+   * nothing asked of the host or the binding just verified; or RECHECK to create one after a host answer that came with no verification, because the workspace can change while the host
+   * answers. For the same reason the binding is verified right after the list, before any id is pruned or focused.
    */
   async function focusKnown(kind, binding) {
     const key = consoleKey(kind, binding), known = consoles.get(key);
@@ -99,14 +99,15 @@ export function createCompanion(ports) {
     if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
     let got;
     try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return RECHECK; }
-    if (!got || !Array.isArray(got.terminals)) return RECHECK;
-    const ids = new Set(got.terminals.filter(t => t && typeof t.id === "string").map(t => t.id));
-    if (got.truncated === false) known.ids = known.ids.filter(id => ids.has(id));
-    if (!known.ids.length) { consoles.delete(key); return RECHECK; }
-    const terminalId = [...known.ids].reverse().find(id => ids.has(id));
-    if (!terminalId) return RECHECK;
+    // The list belongs to this binding only if the binding still holds once it is answered: verify before anything is pruned or focused.
     const fresh = await verifiedNow(binding);
     if (!fresh.ok) return fresh;
+    if (!got || !Array.isArray(got.terminals)) return undefined;
+    const ids = new Set(got.terminals.filter(t => t && typeof t.id === "string").map(t => t.id));
+    if (got.truncated === false) known.ids = known.ids.filter(id => ids.has(id));
+    if (!known.ids.length) { consoles.delete(key); return undefined; }
+    const terminalId = [...known.ids].reverse().find(id => ids.has(id));
+    if (!terminalId) return undefined;
     let result;
     // A failed focus does not show the terminal closed, so its id stays a candidate until a complete list no longer shows it.
     try { result = await ports.host.call("terminal.focus", { terminalId }); } catch { return RECHECK; }

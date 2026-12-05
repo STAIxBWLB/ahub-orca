@@ -509,3 +509,15 @@ test("#16: consoles are tracked per whole binding, so a workspace id that moves 
   expect(await s.instance.open({ kind: "console", snapshot: here })).toEqual({ ok: true, status: "terminal_focused" });
   expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(2); // the console made for this binding, not the one made while it pointed elsewhere
 });
+
+test("#16: a list answered while the workspace moved prunes nothing, so the original console is found when the binding returns", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const here = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: here })).status).toBe("terminal_created"); // t-1
+  s.host.listOnly = []; // the list answered during the move shows none of this workspace's terminals
+  s.host.duringTerminalList = async () => { s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]); s.host.duringTerminalList = undefined; };
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toMatchObject({ ok: false, refusal: "changed" });
+  s.fake.setRoster(s.rows); s.host.listOnly = undefined; // back, and t-1 was never closed
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(1);
+});
