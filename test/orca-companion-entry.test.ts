@@ -143,8 +143,9 @@ for (const change of ["root", "host", "kind", "truncated", "missing", "settings"
     const refusal = change === "host" || change === "settings" ? "remote" : change === "truncated" || change === "missing" ? change : "changed";
     expect(result).toMatchObject({ ok: false, refusal });
     expect(result.guidance).toBe(companion.REFUSALS[refusal]);
-    // a remote refusal reads the list once more, only to name the folder in its command
-    expect(s.host.calls).toEqual(["workspace.list", "workspace.open", "workspace.list", ...(refusal === "remote" ? ["workspace.list"] : [])]);
+    expect(s.host.calls).toEqual(["workspace.list", "workspace.open", "workspace.list"]);
+    // a remote refusal's command is built from the very row that was refused, never from a later read (#16)
+    if (refusal === "remote") expect(result.command).toBe(companion.remoteCommand(s.root));
     expect(s.settingsReads).toHaveLength(2);
     expect(s.host.terminals).toEqual([]); expect(s.cli.calls).toEqual([]);
     expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]);

@@ -2,7 +2,7 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, remoteCommand, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
 
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
@@ -56,17 +56,14 @@ export function createCompanion(ports) {
     // Display only: names and branches label a row, they never select one. A row that cannot be bound says why, so it can still be seen but not chosen.
     const rows = read.rows.map(row => {
       const bound = bindWorkspaceRow(row, ctx);
-      return { id: row.id, name: row.name, branch: row.branch, kind: row.kind, hostId: row.hostId, root: bound.ok ? bound.binding.root : row.path, selectable: bound.ok, ...(bound.ok ? {} : (({ refusal, guidance, command }) => command ? { refusal, guidance, command } : { refusal, guidance })(withCommand(bound, row))) };
+      return { id: row.id, name: row.name, branch: row.branch, kind: row.kind, hostId: row.hostId, root: bound.ok ? bound.binding.root : row.path, selectable: bound.ok, ...(bound.ok ? {} : (({ refusal, guidance, command }) => command ? { refusal, guidance, command } : { refusal, guidance })(withCommand(bound))) };
     });
     return done("workspaces.list", { ok: true, rows });
   }
   const bindWorkspaceRow = (row, ctx) => bindWorkspace({ workspaces: [row], truncated: false }, row.id, ctx);
-  // The refusals whose sentence tells the person to run the console themselves carry that command, so the panel can offer to copy it without holding any command text of its own. A listed
-  // remote row also names its folder on that host (#16); an unsupported platform keeps the plain words, because POSIX quoting is not right for its shell.
-  /** The inventory row with this id, for a refusal's command only; undefined when the inventory is unreadable. */
-  const rowOf = (raw, id) => { const read = raw === undefined ? undefined : readInventory(raw); return read?.ok ? read.rows.find(row => row.id === id) : undefined; };
-  const withCommand = (refusal, row) => refusal.refusal === "remote" ? { ...refusal, command: row ? remoteCommand(row.path) : REMOTE_COMMAND }
-    : refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
+  // The refusals whose sentence tells the person to run the console themselves carry that command, so the panel can offer to copy it without holding any command text of its own. A remote
+  // refusal already names its row's folder (bindRow, #16); an unsupported platform gets the plain words, because POSIX quoting is not right for its shell.
+  const withCommand = refusal => refusal.command || !(refusal.refusal === "remote" || refusal.refusal === "unsupported_platform") ? refusal : { ...refusal, command: REMOTE_COMMAND };
 
   // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Held in worker memory: never written to storage, a setting or this plugin's log, and never returned to the panel (Orca's own audit log records the host calls, ids included). Each key
   // keeps the ids it created, newest last, until a complete `terminal.list` of that workspace no longer lists them, so an id an incomplete list could not rule out stays a candidate.
@@ -143,7 +140,7 @@ export function createCompanion(ports) {
     if (raw === undefined) return done("entry.open", refuse("inventory_unavailable"));
     const verified = verifyBinding(value.snapshot, raw, ctx);
     // A workspace on another host is never run here and its loopback link is never opened here: the person gets the existing remote console command to run there.
-    if (!verified.ok) return done("entry.open", withCommand(verified, rowOf(raw, value.snapshot.id)));
+    if (!verified.ok) return done("entry.open", withCommand(verified));
     const entry = entryFor(value.kind, verified.binding, ctx.settings);
     if (entry.via === "cli") {
       const result = await runCli(ports.spawnCli, entry);
@@ -152,8 +149,7 @@ export function createCompanion(ports) {
     // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
     const key = value.kind + "\n" + verified.binding.id;
     // A workspace that turned remote while this waited or ran still gets the command to run there.
-    const outcome = await oneAtATime(key, waited => openConsole(value.kind, verified.binding, entry, waited));
-    return done("entry.open", outcome.refusal === "remote" ? withCommand(outcome, rowOf(await inventory(), verified.binding.id)) : withCommand(outcome));
+    return done("entry.open", withCommand(await oneAtATime(key, waited => openConsole(value.kind, verified.binding, entry, waited))));
   }
 
   async function openConsole(kind, binding, entry, waited) {

@@ -99,7 +99,8 @@ export function bindRow(row, ctx) {
   // rather than something close to right; the identity checks below are not loosened for any platform. `ctx.platform` is injected (the worker passes process.platform).
   if (ctx.platform === "win32") return refuse("unsupported_platform");
   if (row.hostId === null) { if (!ctx.settings.nullHostIsLocal) return refuse("host_unknown"); }
-  else if (row.hostId !== ORCA_LOCAL_HOST && !ctx.settings.localHostIds.includes(row.hostId)) return refuse("remote");
+  // A remote refusal carries the command to run there, scoped to this row's folder (#16), so it always describes the same inventory row that was refused.
+  else if (row.hostId !== ORCA_LOCAL_HOST && !ctx.settings.localHostIds.includes(row.hostId)) return { ...refuse("remote"), command: remoteCommand(row.path) };
   if (!isAbsolute(row.path)) return refuse("unreal_root");
   let root;
   try { root = ctx.canonicalize(row.path); } catch { return refuse("unreal_root"); }

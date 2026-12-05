@@ -8,6 +8,8 @@ import { FakeOrcaCompanionCli, type OrcaCompanionFixtureCliResponse } from "./fa
 // #5 U4 (D1): the remembered selection and the palette commands that act on it. Fixtures only: an in-memory store stands in for the plugin's own storage.
 // @ts-ignore TS7016: untyped plain JavaScript by design
 const worker: any = await import("../src/worker.mjs");
+// @ts-ignore TS7016: untyped plain JavaScript by design
+const companion: any = await import("../src/companion.mjs");
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
@@ -93,7 +95,8 @@ test("a remembered workspace that changed, vanished or became remote runs nothin
   expect(s.host.store.size).toBe(0); expect(s.host.terminals).toEqual([]);
   const r = setup({ hostId: "ssh-1", settings: { localHostIds: "ssh-1" } }); await r.instance.remember({ snapshot: r.snapshot });
   r.setSettings({ localHostIds: "" }); // the SSH host is no longer declared to be this Mac
-  expect(await r.instance.runCommand("open-dashboard")).toBe("This workspace is on another host. Run `ahub console` there; nothing was run on this Mac. Command: 'ahub' 'console'");
+  // the palette names the refused row's folder too (#16)
+  expect(await r.instance.runCommand("open-dashboard")).toBe("This workspace is on another host. Run `ahub console` there; nothing was run on this Mac. Command: " + companion.remoteCommand(r.a));
   expect(r.cli.calls).toEqual([]);
 });
 

@@ -4,7 +4,7 @@ Run: 2026-12-05, local Orca CLI 1.4.290, macOS, on the #16 branch before the PR.
 
 What changed for Orca: the worker now calls `terminal.list` and `terminal.focus` (host API 1.7, Orca 1.4.259), guarded by `orca.host.has`. No capability, command, keybinding or setting changed. Capabilities: `workspace:read, workspace:write, terminal:send, settings:own, storage:own`. `validate` reports no warning.
 
-Content hash of the working tree at the time of the run (`orca plugin inspect . --json`, `contentHash`): `7cf3869163e0f769680a4b7fec55bd04442a4dc64aff5dbce4d053a832500575`. Every later commit, including this receipt's, changes it; it is not a release claim ([RELEASE.md](../RELEASE.md)).
+Content hash of the working tree at the time of the run (`orca plugin inspect . --json`, `contentHash`): `ecda006b8b62eadb4741de2c3033c3fc4f9e6451d86176c51d3325444462d2bd`. Every later commit, including this receipt's, changes it; it is not a release claim ([RELEASE.md](../RELEASE.md)).
 
 Not run: loading into a real Orca profile (`--approve` is the person's step), and focusing a real terminal. Focus, its fallbacks and the remote command are checked against fixtures only.
 
