@@ -2,6 +2,7 @@
 
 | Plugin | Orca (`engines.orca`) | Checked with Orca CLI | Platform | ahub CLI contract | ahub |
 | --- | --- | --- | --- | --- | --- |
+| 0.1.2 | `>=1.4.252` (console focus needs 1.4.259) | 1.4.255 (CI pin), 1.4.290 (local) | macOS, local workspaces | [companion-cli v1](contract/companion-cli-v1.json) | 0.37.0 (ships contract v1) and later v1 releases |
 | 0.1.1 | `>=1.4.252` (console focus needs 1.4.259) | 1.4.255 (CI pin), 1.4.290 (local) | macOS, local workspaces | [companion-cli v1](contract/companion-cli-v1.json) | 0.37.0 (ships contract v1) and later v1 releases |
 | 0.1.0 | `>=1.4.252` | 1.4.255 (CI pin) | macOS, local workspaces | [companion-cli v1](contract/companion-cli-v1.json) | 0.37.0 (ships contract v1) and later v1 releases |
 
