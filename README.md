@@ -11,7 +11,7 @@ their own functionality without it.
 [![MIT license](https://img.shields.io/badge/license-MIT-475569)](LICENSE)
 [![CI](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml/badge.svg)](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml)
 
-Version **0.1.0** (not tagged yet). See the [changelog](CHANGELOG.md).
+Version **0.1.1**. See the [changelog](CHANGELOG.md).
 
 ## What it does
 
