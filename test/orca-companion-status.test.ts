@@ -172,12 +172,14 @@ test("refresh is a user or context action only: no poller, no transcript read, n
   expect(panel.match(/ask\("status\.read"/g)).toHaveLength(1);
   expect(panel).toMatch(/\$\("statusbtn"\)\.addEventListener\("click", readStatus\)/);
   expect([...panel.matchAll(/readStatus\(\)/g)].length).toBe(1); // the declaration only: nothing calls it on load, focus or a timer
-  // the host methods are O1's plus the storage of the remembered selection (#5 D1), so the manifest adds storage:own and nothing else
+  // the host methods are O1's, the storage of the remembered selection (#5 D1) and the console focus of #16 (terminal.list under workspace:read, terminal.focus under workspace:write),
+  // so the manifest adds storage:own and nothing else
   const used = [...new Set([...worker_.matchAll(/host\.(?:call|has)\("([a-z.A-Z]+)"/g)].map(m => m[1]))].sort();
-  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "workspace.list", "workspace.open"]);
+  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "terminal.focus", "terminal.list", "workspace.list", "workspace.open"]);
   expect(JSON.parse(read("orca-plugin.json")).capabilities.map((c: { kind: string }) => c.kind).sort()).toEqual(["settings:own", "storage:own", "terminal:send", "workspace:read", "workspace:write"]);
-  // no terminal focus: nothing in the plugin calls `orca terminal switch` or maps a plugin terminal id to a CLI handle
-  expect(worker_ + status_ + panel).not.toMatch(/terminal switch|"switch"|terminalId|--terminal|orca terminal/);
+  // focus goes through the host API's own terminal ids only (#16): nothing calls `orca terminal switch` or maps a plugin terminal id to a CLI handle, and the panel never sees an id
+  expect(worker_ + status_ + panel).not.toMatch(/terminal switch|"switch"|--terminal|orca terminal/);
+  expect(panel).not.toMatch(/terminalId/);
 });
 
 test("the real child port reports only a boolean about stderr and keeps none of it", async () => {

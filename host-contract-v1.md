@@ -48,7 +48,7 @@ command fallback. The machine-readable matrix is [host-contract-v1.json](host-co
 | Workspace navigation | `workspace.open` takes an exact workspace id, requires `workspace:write` and is worker-only. Opening a workspace is not terminal focus. | Declared in installed worker typings; native call untested |
 | Open console | An explicit Open console action may create a terminal using the existing ahub terminal-opening path and its quoting/identity checks. It must not masquerade as Focus existing console. | Existing ahub implementation; plugin end-to-end proof belongs to O1 |
 | Open dashboard | Prefer installed `ahub ui`. A frame cannot fetch/embed it. `shell.openExternal` is a desktop frame call requiring a current user gesture; a worker cannot invoke it. An unknown web host can require consent. | Frame API declared; actual open/consent behavior untested |
-| Existing terminal focus | Plugin terminal ids are shared among context/agent/send/read methods. CLI `terminal switch` takes a runtime-issued handle scoped to its execution server. The references do not equate those identifiers. No host terminal-focus method is documented. | Unsupported until an exact same-host mapping and freshness proof exist; workspace/manual navigation only |
+| Existing terminal focus | Plugin terminal ids are shared among context/agent/send/read methods. CLI `terminal switch` takes a runtime-issued handle scoped to its execution server. The references do not equate those identifiers. Host API 1.7 (Orca 1.4.259) adds `terminal.list` and `terminal.focus` on plugin terminal ids; see the second recheck below. | Supported for consoles the companion itself created, by plugin terminal id (#16); never through a CLI handle; native leg NOT RUN |
 | Remote, Windows, browser/mobile | A Node worker runs where its Orca host runs, which need not be the selected workspace's machine. Remote loopback is not local browser loopback. Browser clients lack desktop external navigation. | Unqualified individually; never execute a remote path locally |
 
 ## Terminal focus recheck (O4, 2026-11-09)
@@ -89,6 +89,29 @@ cross-host bindings. Until then the existing command (`ahub console`, or `acon u
 for the family console) and workspace/manual navigation remain the fallback.
 The native focus leg remains **person-run, NOT RUN** in
 [native-receipt.md](native-receipt.md); there is no focus action to qualify today.
+
+## Terminal focus recheck 2 (#16, 2026-12-05)
+
+**Host API 1.7 offers focus by plugin terminal id; the companion uses it only for terminals it created.**
+The O4 section above stays as the record for Orca 1.4.254.
+
+Evidence, read only, nothing loaded or focused:
+
+- Installed Orca 1.4.290, `plugins/types/orca-host.d.ts`, and the upstream generated reference
+  `docs/reference/plugin-host-api.md` (stablyai/orca main, Host API 1.10) declare, since host API 1.7:
+  - `terminal.list` `{ workspaceId }` → `{ terminals: { id, title? }[], truncated }`, at most 50; capability `workspace:read`; worker only.
+  - `terminal.focus` `{ terminalId }` → `{ focused }`; shows the terminal's workspace and focuses its pane, desktop app only; `focused` is false when a newer request won or the window did not move; capability `workspace:write`; worker only.
+  - `terminal.close` (capability `terminal:send`): not used.
+- The reference maps host API 1.7 to Orca 1.4.259 and says to check `orca.host.has(name)` before calling a
+  method newer than `engines.orca`; `orca plugin validate` on 1.4.290 reports no warning for this plugin.
+- Both capabilities are already granted, so the manifest is unchanged.
+
+Contract for the companion: the terminal id is the one `terminal.create` returned to this worker, kept in
+memory with the exact binding and entry kind; before focusing, the binding is re-verified against a fresh
+inventory and must equal the stored one, and `terminal.list` for that workspace must list the id. Anything
+else creates a console as before (an id missing from a complete list is dropped first). No CLI handle, no
+`orca terminal switch`, no terminal text. A terminal the person opened is never targeted. The native focus
+leg in [native-receipt.md](native-receipt.md) stays **person-run, NOT RUN**.
 
 ## Exact selector and execution contract
 

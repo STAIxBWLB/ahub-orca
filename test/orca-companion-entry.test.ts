@@ -22,15 +22,42 @@ class TestHost {
   readonly terminals: { workspaceId: string; title?: string; command?: string }[] = [];
   readonly calls: string[] = [];
   terminalCreate = true;
+  /** host API 1.7 `terminal.list` / `terminal.focus` (#16), off unless a test turns them on, so the O1 tests run against the older surface. */
+  terminalFocus = false;
+  focusResult: boolean | "throw" = true;
+  listTruncated = false;
+  readonly live = new Map<string, string>(); // terminal id -> workspace id
+  readonly focused: string[] = [];
+  /** A visible list: when set, `terminal.list` answers only these ids, whatever is live (Orca's list cut short). */
+  listOnly: string[] | undefined;
   duringWorkspaceOpen: (() => Promise<void>) | undefined;
+  duringTerminalList: (() => Promise<void>) | undefined;
   constructor(readonly fake: FakeOrcaCompanionHost) {}
-  has(method: string) { return method === "terminal.create" ? this.terminalCreate : this.fake.has(method); }
+  has(method: string) {
+    if (method === "terminal.create") return this.terminalCreate;
+    if (method === "terminal.list" || method === "terminal.focus") return this.terminalFocus;
+    return this.fake.has(method);
+  }
   async call(method: string, params?: unknown) {
     this.calls.push(method);
     if (method === "terminal.create") {
       if (!this.terminalCreate) throw new Error("unknown_method");
       this.terminals.push(structuredClone(params) as { workspaceId: string });
-      return { terminalId: "t-1" };
+      const id = `t-${this.terminals.length}`; this.live.set(id, (params as { workspaceId: string }).workspaceId);
+      return { terminalId: id };
+    }
+    if (method === "terminal.list") {
+      if (!this.terminalFocus) throw new Error("unknown_method");
+      const { workspaceId } = params as { workspaceId: string };
+      await this.duringTerminalList?.();
+      const ids = [...this.live].filter(([id, ws]) => ws === workspaceId && (!this.listOnly || this.listOnly.includes(id))).map(([id]) => id);
+      return { terminals: ids.map(id => ({ id, title: "x" })), truncated: this.listTruncated };
+    }
+    if (method === "terminal.focus") {
+      if (!this.terminalFocus) throw new Error("unknown_method");
+      if (this.focusResult === "throw") throw new Error("action_failed");
+      this.focused.push((params as { terminalId: string }).terminalId);
+      return { focused: this.focusResult };
     }
     const result = await this.fake.call(method, params);
     if (method === "workspace.open") await this.duringWorkspaceOpen?.();
@@ -117,6 +144,8 @@ for (const change of ["root", "host", "kind", "truncated", "missing", "settings"
     expect(result).toMatchObject({ ok: false, refusal });
     expect(result.guidance).toBe(companion.REFUSALS[refusal]);
     expect(s.host.calls).toEqual(["workspace.list", "workspace.open", "workspace.list"]);
+    // a remote refusal's command is built from the very row that was refused, never from a later read (#16)
+    if (refusal === "remote") expect(result.command).toBe(companion.remoteCommand(s.root));
     expect(s.settingsReads).toHaveLength(2);
     expect(s.host.terminals).toEqual([]); expect(s.cli.calls).toEqual([]);
     expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]);
@@ -312,7 +341,7 @@ test("the manifest asks for exactly the host methods the worker uses and nothing
   expect(manifest.contributes.keybindings).toEqual([{ command: "open-console", key: "Mod+Alt+Shift+H", when: "workspace" }]);
   const source = readFileSync(join(import.meta.dir, "../src/worker.mjs"), "utf8");
   const used = [...new Set([...source.matchAll(/host\.(?:call|has)\("([a-z.A-Z]+)"/g)].map(m => m[1]))].sort();
-  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "workspace.list", "workspace.open"]);
+  expect(used).toEqual(["settings.get", "storage.delete", "storage.get", "storage.set", "terminal.create", "terminal.focus", "terminal.list", "workspace.list", "workspace.open"]);
   for (const verb of ["approve", "assign", "complete", "retry", "stop", "upgrade", "task", "agent.launch", "terminal.sendText"]) expect(source, verb).not.toMatch(new RegExp(`host\\.call\\("[^"]*${verb.replace(".", "\\.")}`));
   // `--json` is forbidden on `ahub ui` (it prints a link, not JSON). It is allowed on `ahub status` (O2). So: no argv that holds both "ui" and "--json", in the source or at runtime.
   expect(source).not.toMatch(/\[\s*"ui"\s*,[^\]]*--json/);
@@ -338,4 +367,157 @@ test("#12: Orca's own `local` host is this Mac with no setting; any other id is 
   expect(companion.bindRow(row("ssh-1787600572551-duc2kv"), ctx({}))).toMatchObject({ ok: false, refusal: "remote" });
   expect(companion.bindRow(row("ssh-1787600572551-duc2kv"), ctx({ localHostIds: "ssh-1787600572551-duc2kv" }))).toMatchObject({ ok: true });
   expect(companion.bindRow(row(null), ctx({}))).toMatchObject({ ok: false, refusal: "host_unknown" });
+});
+
+test("#16: Open console shows the console this worker made for the same binding instead of a second one, and creates one again once it is gone", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.terminals).toHaveLength(1); expect(s.host.focused).toEqual(["t-1"]);
+  // the family console is its own terminal, and another workspace never gets this one's
+  expect(await s.instance.open({ kind: "family", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: s.snapshot("ws-b", s.other) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(s.host.terminals.map(t => t.workspaceId)).toEqual(["ws-a", "ws-a", "ws-b"]); expect(s.host.focused).toEqual(["t-1"]);
+  // closed in Orca: a new one is created, and that one is what a later click shows
+  s.host.live.delete("t-1");
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_created" });
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1", "t-4"]);
+});
+
+test("#16: focus is never guessed: an Orca without it, a changed binding, a failed focus or an incomplete list create as before; focused:false creates nothing", async () => {
+  const older = setup(); // no terminal.list / terminal.focus: v0.1.0 behaviour, one console per click
+  for (let i = 0; i < 2; i++) expect(await older.instance.open({ kind: "console", snapshot: older.snapshot("ws-a", older.root) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(older.host.terminals).toHaveLength(2); expect(older.host.calls).not.toContain("terminal.list");
+
+  const moved = setup(); moved.host.terminalFocus = true;
+  expect((await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.root) })).status).toBe("terminal_created");
+  moved.fake.setRoster([{ ...moved.rows[0]!, path: moved.other }, moved.rows[1]!]); // same id, another folder: the old snapshot is refused, a fresh one does not reuse the old console
+  expect(await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.root) })).toMatchObject({ ok: false, refusal: "changed" });
+  expect(await moved.instance.open({ kind: "console", snapshot: moved.snapshot("ws-a", moved.other) })).toEqual({ ok: true, status: "terminal_created" });
+  expect(moved.host.focused).toEqual([]);
+
+  const failing = setup(); failing.host.terminalFocus = true; failing.host.focusResult = "throw";
+  for (const status of ["terminal_created", "terminal_created"]) expect((await failing.instance.open({ kind: "console", snapshot: failing.snapshot("ws-a", failing.root) })).status).toBe(status);
+
+  const cut = setup(); cut.host.terminalFocus = true;
+  const cutSnap = cut.snapshot("ws-a", cut.root);
+  expect((await cut.instance.open({ kind: "console", snapshot: cutSnap })).status).toBe("terminal_created");
+  // t-1 still runs but a cut-short list does not show it: unknown, so a console is created, and t-1 stays a candidate
+  cut.host.listTruncated = true; cut.host.listOnly = [];
+  expect((await cut.instance.open({ kind: "console", snapshot: cutSnap })).status).toBe("terminal_created");
+  // t-2 is closed and a complete list shows t-1 again: t-1 is focused, not a third console
+  cut.host.live.delete("t-2"); cut.host.listTruncated = false; cut.host.listOnly = undefined;
+  expect(await cut.instance.open({ kind: "console", snapshot: cutSnap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(cut.host.terminals).toHaveLength(2); expect(cut.host.focused).toEqual(["t-1"]);
+
+  const busy = setup(); busy.host.terminalFocus = true; busy.host.focusResult = false;
+  expect((await busy.instance.open({ kind: "console", snapshot: busy.snapshot("ws-a", busy.root) })).status).toBe("terminal_created");
+  expect(await busy.instance.open({ kind: "console", snapshot: busy.snapshot("ws-a", busy.root) })).toEqual({ ok: true, status: "terminal_open" });
+  expect(busy.host.terminals).toHaveLength(1);
+  // the terminal id stays in the worker: nothing returned or logged carries it
+  expect(JSON.stringify(busy.logs)).not.toContain("t-1");
+});
+
+test("#16: the remote command quotes the folder on that host, and anything but a POSIX absolute folder keeps the plain command", () => {
+  expect(companion.remoteCommand("/srv/my project")).toBe("cd '/srv/my project' && 'ahub' 'console'");
+  expect(companion.remoteCommand("/srv/it's $(x) `y`")).toBe("cd '/srv/it'\\''s $(x) `y`' && 'ahub' 'console'");
+  for (const bad of ["relative/dir", "C:\\work", "/srv/a\nrm -rf /", "/srv/a\u0000b", "", null]) expect(companion.remoteCommand(bad)).toBe("'ahub' 'console'");
+});
+
+test("#16: the binding is verified again after the terminal list, right before the focus", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  s.host.duringTerminalList = async () => { s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]); };
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toMatchObject({ ok: false, refusal: "changed" });
+  expect(s.host.focused).toEqual([]); expect(s.host.terminals).toHaveLength(1);
+});
+
+test("#16: overlapping opens for one workspace and kind make one console; the second shows it", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  const results = await Promise.all([s.instance.open({ kind: "console", snapshot: snap }), s.instance.open({ kind: "console", snapshot: snap })]);
+  expect(results.map(r => r.status)).toEqual(["terminal_created", "terminal_focused"]);
+  expect(s.host.terminals).toHaveLength(1);
+  // a different kind is not held up by it, and gets its own terminal
+  const [a, b] = await Promise.all([s.instance.open({ kind: "family", snapshot: snap }), s.instance.open({ kind: "console", snapshot: snap })]);
+  expect([a.status, b.status]).toEqual(["terminal_created", "terminal_focused"]);
+});
+
+test("#16: a queued open verifies the workspace again before it shows or creates anything", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  s.host.duringWorkspaceOpen = async () => { s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]); s.host.duringWorkspaceOpen = undefined; };
+  const [first, second] = await Promise.all([s.instance.open({ kind: "console", snapshot: snap }), s.instance.open({ kind: "console", snapshot: snap })]);
+  expect(first).toMatchObject({ ok: false, refusal: "changed" }); expect(second).toMatchObject({ ok: false, refusal: "changed" });
+  expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]); // the queued one never switched workspaces
+  expect(s.host.terminals).toHaveLength(0);
+});
+
+test("#16: a workspace that turns remote during the focus-or-create path is refused with the command to run there", async () => {
+  const s = setup();
+  s.host.duringWorkspaceOpen = async () => { s.fake.setRoster([{ ...s.rows[0]!, hostId: "far" }, s.rows[1]!]); };
+  expect(await s.instance.open({ kind: "console", snapshot: s.snapshot("ws-a", s.root) })).toMatchObject({ ok: false, refusal: "remote", command: companion.remoteCommand(s.root) });
+  const f = setup(); f.host.terminalFocus = true;
+  const snap = f.snapshot("ws-a", f.root);
+  expect((await f.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  f.host.duringTerminalList = async () => { f.fake.setRoster([{ ...f.rows[0]!, hostId: "far" }, f.rows[1]!]); };
+  expect(await f.instance.open({ kind: "console", snapshot: snap })).toMatchObject({ ok: false, refusal: "remote", command: companion.remoteCommand(f.root) });
+  expect(f.host.focused).toEqual([]);
+});
+
+test("#16: a console a cut-short list never ruled out is still found after many fallback creates", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  s.host.listTruncated = true; s.host.listOnly = [];
+  for (let i = 0; i < 10; i++) expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  for (let i = 2; i <= 11; i++) s.host.live.delete(`t-${i}`); // the fallback tabs are closed; t-1 never was
+  s.host.listTruncated = false; s.host.listOnly = undefined;
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(11);
+});
+
+test("#16: a fall-through after the host was asked verifies again before showing the workspace; a failed focus keeps its id", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  s.host.live.delete("t-1"); // nothing tracked is listed, and the workspace moves while the list is answered
+  s.host.duringTerminalList = async () => { s.fake.setRoster([{ ...s.rows[0]!, hostId: "far" }, s.rows[1]!]); s.host.duringTerminalList = undefined; };
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toMatchObject({ ok: false, refusal: "remote", command: companion.remoteCommand(s.root) });
+  expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]); // only the first open showed it
+
+  const f = setup(); f.host.terminalFocus = true;
+  const fsnap = f.snapshot("ws-a", f.root);
+  expect((await f.instance.open({ kind: "console", snapshot: fsnap })).status).toBe("terminal_created");
+  f.host.focusResult = "throw";
+  expect((await f.instance.open({ kind: "console", snapshot: fsnap })).status).toBe("terminal_created"); // t-2
+  f.host.live.delete("t-2"); f.host.focusResult = true; // the fallback is closed; t-1 was never shown closed
+  expect(await f.instance.open({ kind: "console", snapshot: fsnap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(f.host.focused).toEqual(["t-1"]); expect(f.host.terminals).toHaveLength(2);
+});
+
+test("#16: consoles are tracked per whole binding, so a workspace id that moves away and back finds its original console", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const here = s.snapshot("ws-a", s.root), there = s.snapshot("ws-a", s.other);
+  expect((await s.instance.open({ kind: "console", snapshot: here })).status).toBe("terminal_created"); // t-1 for the original binding
+  s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]);
+  expect((await s.instance.open({ kind: "console", snapshot: there })).status).toBe("terminal_created"); // t-2 for the moved binding
+  s.fake.setRoster(s.rows);
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(2); // the console made for this binding, not the one made while it pointed elsewhere
+});
+
+test("#16: a list answered while the workspace moved prunes nothing, so the original console is found when the binding returns", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const here = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: here })).status).toBe("terminal_created"); // t-1
+  s.host.listOnly = []; // the list answered during the move shows none of this workspace's terminals
+  s.host.duringTerminalList = async () => { s.fake.setRoster([{ ...s.rows[0]!, path: s.other }, s.rows[1]!]); s.host.duringTerminalList = undefined; };
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toMatchObject({ ok: false, refusal: "changed" });
+  s.fake.setRoster(s.rows); s.host.listOnly = undefined; // back, and t-1 was never closed
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(1);
 });

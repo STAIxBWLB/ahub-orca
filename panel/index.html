@@ -100,7 +100,7 @@ let eventKeep = null;        // the selection an event redraw is carrying while 
 const MISSING = "That workspace is no longer in Orca's list. Select again.";
 const same = (a, b) => a.id === b.id && a.hostId === b.hostId && a.root === b.root && a.kind === b.kind;
 
-// A command shown with a refusal is the worker's own fixed words (never project text); the panel only shows it and offers to copy it.
+// A command shown with a refusal comes from the worker (fixed words, and for a remote row its quoted folder there); the panel only shows it and offers to copy it.
 function showCommand(command) { $("cmdbox").hidden = !command; $("cmd").textContent = command ?? ""; $("copy").textContent = "Copy command"; }
 const say = (text, bad = false, command = null) => { status.textContent = text; status.className = bad ? "bad" : ""; showCommand(command); };
 const ask = (name, input) => orca.plugin.request(name, input, { timeoutMs: 30_000 });
@@ -333,6 +333,10 @@ async function open(kind) {
       say(result.guidance + (result.command ? " Run this in a terminal there:" : ""), true, result.command);
     } else if (result.status === "terminal_created") {
       say("A terminal was created in the workspace and is running the command. Select its tab to see it.");
+    } else if (result.status === "terminal_focused") {
+      say("The console terminal this panel opened earlier is still open; it is now shown.");
+    } else if (result.status === "terminal_open") {
+      say("The console terminal this panel opened earlier is still open in the workspace. Select its tab to see it.");
     } else if (result.status === "link" && !(orca.host && orca.host.has && orca.host.has("shell.openExternal") && orca.shell && orca.shell.openExternal)) {
       // A browser client has no desktop external navigation: no link is held or shown there. ahub printed a loopback link, which would not be this person's browser anyway.
       say("This Orca client cannot open a link. Run `ahub ui` in a terminal on the machine that runs the project.", true);

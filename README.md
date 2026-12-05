@@ -21,7 +21,7 @@ agent-hub screen for it:
 | Button | What happens | Where it runs |
 | --- | --- | --- |
 | Open dashboard | runs `ahub ui` in the selected folder; ahub opens its own browser. If ahub only prints a one-time link, the panel shows an "Open the link" button | a short-lived child of the plugin worker |
-| Open console | Orca creates a terminal in that workspace running `'ahub' 'console'` | a terminal you can see and close |
+| Open console | Orca creates a terminal in that workspace running `'ahub' 'console'`; clicking again shows that terminal while it is open | a terminal you can see and close |
 | Open family console | the same, running `'acon' 'ui'` | a terminal you can see and close |
 | Show status | reads the project's public status once and shows counts and states: agent-hub version, tasks by state, each peer's state and queue | read-only, only when you click |
 
@@ -72,7 +72,9 @@ It is not listed in a plugin catalog yet.
    agent-hub project. With more than 8 workspaces, type in the filter box to narrow the list.
 3. Choose **Open console**, **Open dashboard**, **Open family console** or **Show status**.
 
-Open console creates a new terminal in the background; select its tab to see it. "Refresh workspaces"
+Open console creates a new terminal in the background; select its tab to see it. Clicking Open console (or
+Open family console) again shows the terminal it created, as long as that terminal is still open, instead of
+opening a second one (Orca 1.4.259 or newer). "Refresh workspaces"
 reads Orca's list again. Status is read only when you click; an old reading is marked stale and is not
 refreshed for you.
 
@@ -109,8 +111,8 @@ The plugin asks for five capabilities, and nothing else:
 
 | Capability | Used for |
 | --- | --- |
-| `workspace:read` | listing Orca's workspaces |
-| `workspace:write` | showing the selected workspace in Orca |
+| `workspace:read` | listing Orca's workspaces, and checking that a console terminal it created is still open (`terminal.list`) |
+| `workspace:write` | showing the selected workspace in Orca, and showing a console terminal it created again (`terminal.focus`) |
 | `terminal:send` | creating the console terminal (Orca requires it for `terminal.create`) |
 | `settings:own` | reading the three settings above |
 | `storage:own` | remembering the selected workspace for the panel and the palette commands |
@@ -118,7 +120,9 @@ The plugin asks for five capabilities, and nothing else:
 - **Only the selection is kept.** The plugin's own storage holds one value: the selected workspace's id,
   host, kind and real folder, written only after the worker verifies them and dropped once they no longer
   name the same workspace. No CLI output, one-time link, task text or credential is written to storage, a
-  setting or the log. A one-time dashboard link is held in memory for at most 55 seconds, then dropped.
+  setting or the log. A one-time dashboard link is held in memory for at most 55 seconds, then dropped. The
+  ids of the console terminals the plugin created are held in the plugin's memory until Orca stops it, and never
+  written to its storage, settings or log. Orca's own audit log records the plugin's host calls, these ids included.
 - **Status is a closed projection.** Only counts, ids and fixed state words are copied out of `ahub status --json`;
   no task title, peer activity line, notice or path is read.
 - **Project badges read two fields.** When the list shows a workspace this Mac can open, the worker runs
@@ -138,7 +142,7 @@ Every refusal says what happened and runs nothing.
 | Code | The panel says | Do this |
 | --- | --- | --- |
 | `host_unknown` | Orca left this workspace's host id empty | if every workspace with an empty host id is on this Mac, turn on "Treat a missing host id as this Mac", then click Refresh workspaces. "Other host ids that mean this Mac" does not help here: it lists ids, and this row has none |
-| `remote` | This workspace is on another host | run `ahub console` in a terminal on that host |
+| `remote` | This workspace is on another host | copy the command shown (`cd '<folder>' && 'ahub' 'console'`) and run it in a terminal on that host |
 | `cli_missing` | The ahub command was not found | set "ahub executable" to the absolute path of `ahub` |
 | `invalid_setting` | A plugin setting is not valid | "ahub executable" must be an absolute path to a file named `ahub` |
 | `cli_failed` | ahub did not succeed | start the project's hub with `ahub up` in a terminal, then try again |
@@ -186,13 +190,16 @@ checked against fixtures only.
 | Combination | Verdict | What happens | Receipt (person-run, NOT RUN) |
 | --- | --- | --- | --- |
 | `macos-local-desktop` | fixture only | everything above, checked against fixtures and real scripts | [native-receipt.md](native-receipt.md) |
-| `remote-workspace` | unsupported | refused before anything runs; you are shown `'ahub' 'console'` to run on that host | [receipts/remote.md](receipts/remote.md) |
+| `remote-workspace` | unsupported | refused before anything runs; you are shown `cd '<folder>' && 'ahub' 'console'`, with the workspace's folder there, to run on that host | [receipts/remote.md](receipts/remote.md) |
 | `windows-desktop` | unsupported | every workspace is refused with `unsupported_platform` | [receipts/windows.md](receipts/windows.md) |
 | `browser-or-mobile-client` | unsupported | no link is held or shown; it says to run `ahub ui` on the machine that runs the project | [receipts/browser-mobile.md](receipts/browser-mobile.md) |
 | `linux-desktop` | unsupported | never exercised and not claimed | none |
 
-- **No terminal focus.** Open console always creates a new terminal. Orca documents no mapping from a plugin
-  terminal id to a terminal it can switch to, so the companion never focuses, reads or replaces one.
+- **Focus only for its own consoles.** Open console shows a console terminal again only if the plugin created
+  it since Orca last started the plugin, it is still open, and the workspace is unchanged. A console you
+  started yourself, or one from before Orca restarted or reloaded the plugin, is not found, so a new one is
+  created. On Orca older than 1.4.259 (no terminal focus in its plugin API) every click creates a new one.
+  The plugin never reads or types into a terminal.
 - **No background refresh.** Status and project badges are read only when you click or refresh; Orca's
   workspace events redraw only Orca's list.
 - **The focused hint is a guess.** Orca's focus event names a workspace by display name and branch, not by
