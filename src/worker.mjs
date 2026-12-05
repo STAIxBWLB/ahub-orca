@@ -14,8 +14,8 @@ const NO_HUB_PREFIX = "ahub: no hub running for ";
 /** What an open of a console says, by status. The panel holds the same words. */
 export const TERMINAL_SENTENCES = Object.freeze({
   terminal_created: "A terminal was created in the workspace and is running the command. Select its tab to see it.",
-  terminal_focused: "The console this panel opened earlier is still running; it is now shown.",
-  terminal_open: "The console this panel opened earlier is still running in the workspace. Select its tab to see it.",
+  terminal_focused: "The console terminal this panel opened earlier is still open; it is now shown.",
+  terminal_open: "The console terminal this panel opened earlier is still open in the workspace. Select its tab to see it.",
 });
 
 /** Strict input: exactly these keys, each a plain own data property. A panel is the plugin's own code, but a request is still untrusted until read. */
@@ -66,32 +66,56 @@ export function createCompanion(ports) {
   const withCommand = (refusal, row) => refusal.refusal === "remote" ? { ...refusal, command: row ? remoteCommand(row.path) : REMOTE_COMMAND }
     : refusal.refusal === "unsupported_platform" ? { ...refusal, command: REMOTE_COMMAND } : refusal;
 
-  // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Memory only: never stored, logged or returned. A console is
-  // focused again only while Orca still lists its terminal in the same workspace and the binding is unchanged; otherwise the entry is dropped and a new console is created as before.
-  // ponytail: two clicks before the first create returns still make two consoles; serialize per key if that is ever seen.
+  // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Memory only: never stored, logged or returned. Each key
+  // keeps the ids it created, newest last, until a complete `terminal.list` of that workspace no longer lists them, so an id an incomplete list could not rule out stays a candidate.
   const consoles = new Map();
-  /** true: Orca lists the terminal in that workspace; false: it does not (and the list is complete); undefined: unknown, so the caller creates a console as before. */
-  async function listed(workspaceId, terminalId) {
-    try {
-      const got = await ports.host.call("terminal.list", { workspaceId });
-      if (!got || !Array.isArray(got.terminals)) return undefined;
-      if (got.terminals.some(t => t && t.id === terminalId)) return true;
-      return got.truncated === false ? false : undefined;
-    } catch { return undefined; }
-  }
-  /** Focus the console this worker made for the same kind and binding, if Orca still lists it. Returns a status, or undefined to create one. */
-  async function focusKnown(kind, binding) {
-    const key = kind + "\n" + binding.id, known = consoles.get(key);
+  const MAX_CANDIDATES = 8;
+  const verifiedNow = async binding => {
+    const ctx = await context();
+    if (ctx.settings.ahubInvalid) return refuse("invalid_setting");
+    const raw = await inventory();
+    if (raw === undefined) return refuse("inventory_unavailable");
+    return verifyBinding(binding, raw, ctx);
+  };
+  // Focus-or-create runs one at a time per kind and workspace, so a panel click and a palette command that overlap cannot both create a console.
+  const turns = new Map();
+  const oneAtATime = (key, fn) => {
+    const run = (turns.get(key) ?? Promise.resolve()).then(fn, fn);
+    const settled = run.then(() => {}, () => {});
+    turns.set(key, settled);
+    void settled.then(() => { if (turns.get(key) === settled) turns.delete(key); });
+    return run;
+  };
+  /**
+   * Focus the newest console this worker made for the same kind and binding that Orca still lists in that workspace. Returns an outcome, or undefined to create one. The binding is verified
+   * again after the list, right before the focus, because the workspace can change while the host answers.
+   */
+  async function focusKnown(key, binding) {
+    const known = consoles.get(key);
     if (!known) return undefined;
     if (!same(known.binding, binding)) { consoles.delete(key); return undefined; }
     if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
-    const live = await listed(binding.id, known.terminalId);
-    if (live !== true) { if (live === false) consoles.delete(key); return undefined; }
+    let got;
+    try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return undefined; }
+    if (!got || !Array.isArray(got.terminals)) return undefined;
+    const ids = new Set(got.terminals.filter(t => t && typeof t.id === "string").map(t => t.id));
+    if (got.truncated === false) known.ids = known.ids.filter(id => ids.has(id));
+    if (!known.ids.length) { consoles.delete(key); return undefined; }
+    const terminalId = [...known.ids].reverse().find(id => ids.has(id));
+    if (!terminalId) return undefined;
+    const fresh = await verifiedNow(binding);
+    if (!fresh.ok) return fresh;
     let result;
-    try { result = await ports.host.call("terminal.focus", { terminalId: known.terminalId }); } catch { consoles.delete(key); return undefined; }
-    // `focused: false` means a newer focus request won or the window did not move: the console still runs, so a second one is never created for it.
-    return result?.focused === true ? "terminal_focused" : "terminal_open";
+    try { result = await ports.host.call("terminal.focus", { terminalId }); } catch { known.ids = known.ids.filter(id => id !== terminalId); return undefined; }
+    // `focused: false` means a newer focus request won or the window did not move: the terminal is still open, so a second console is never created for it.
+    return { ok: true, status: result?.focused === true ? "terminal_focused" : "terminal_open" };
   }
+  const track = (key, binding, terminalId) => {
+    if (typeof terminalId !== "string" || terminalId.length === 0) return;
+    const known = consoles.get(key);
+    const ids = known && same(known.binding, binding) ? known.ids.filter(id => id !== terminalId) : [];
+    consoles.set(key, { binding, ids: [...ids, terminalId].slice(-MAX_CANDIDATES) });
+  };
 
   async function bind(input) {
     const value = exact(input, ["id"]);
@@ -120,24 +144,29 @@ export function createCompanion(ports) {
       return done("entry.open", result);
     }
     // Console and family console: a console this worker already made for the same binding is shown again instead of a second one (#16).
-    const again = await focusKnown(value.kind, verified.binding);
-    if (again) return done("entry.open", { ok: true, status: again });
+    const key = value.kind + "\n" + verified.binding.id;
+    return done("entry.open", await oneAtATime(key, () => openConsole(key, value.kind, verified.binding, entry)));
+  }
+
+  async function openConsole(key, kind, binding, entry) {
+    const again = await focusKnown(key, binding);
+    if (again) return again;
     // Otherwise show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.
-    if (!ports.host.has("workspace.open") || !ports.host.has("terminal.create")) return done("entry.open", { ...refuse("not_offered"), command: terminalCommand(entry.argv) });
+    if (!ports.host.has("workspace.open") || !ports.host.has("terminal.create")) return { ...refuse("not_offered"), command: terminalCommand(entry.argv) };
     try {
       await ports.host.call("workspace.open", { workspaceId: entry.workspaceId });
       // Opening the workspace yields to the host. Its identity or local-host settings may change during that await.
       const freshContext = await context();
-      if (freshContext.settings.ahubInvalid) return done("entry.open", refuse("invalid_setting"));
+      if (freshContext.settings.ahubInvalid) return refuse("invalid_setting");
       const freshInventory = await inventory();
-      if (freshInventory === undefined) return done("entry.open", refuse("inventory_unavailable"));
-      const fresh = verifyBinding(verified.binding, freshInventory, freshContext);
-      if (!fresh.ok) return done("entry.open", fresh);
-      const terminal = entryFor(value.kind, fresh.binding, freshContext.settings);
+      if (freshInventory === undefined) return refuse("inventory_unavailable");
+      const fresh = verifyBinding(binding, freshInventory, freshContext);
+      if (!fresh.ok) return fresh;
+      const terminal = entryFor(kind, fresh.binding, freshContext.settings);
       const created = await ports.host.call("terminal.create", { workspaceId: terminal.workspaceId, title: terminal.title, command: terminalCommand(terminal.argv) });
-      if (typeof created?.terminalId === "string" && created.terminalId.length > 0) consoles.set(value.kind + "\n" + fresh.binding.id, { binding: fresh.binding, terminalId: created.terminalId });
-    } catch { return done("entry.open", { ...refuse("not_offered"), command: terminalCommand(entry.argv) }); }
-    return done("entry.open", { ok: true, status: "terminal_created" });
+      track(key, fresh.binding, created?.terminalId);
+    } catch { return { ...refuse("not_offered"), command: terminalCommand(entry.argv) }; }
+    return { ok: true, status: "terminal_created" };
   }
 
   /**

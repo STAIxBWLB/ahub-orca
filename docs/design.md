@@ -50,13 +50,16 @@ refused before `ahub` runs.
 on Orca 1.4.254 found no way to focus a terminal. Host API 1.7 (Orca 1.4.259) added `terminal.list`
 (`workspace:read`) and `terminal.focus` (`workspace:write`), both under capabilities already granted
 ([second recheck](../host-contract-v1.md#terminal-focus-recheck-2-16-2026-12-05)). The worker keeps, in memory
-for this worker session, the terminal id `terminal.create` returned for each console kind and workspace,
-with the binding it was created for. On the next click for the same kind and the same re-verified binding,
-if `terminal.list` still lists that id in that workspace, it calls `terminal.focus` instead of creating a
-second console (`terminal_focused`, or `terminal_open` when Orca answers `focused: false`). Not listed in a
-complete list, a changed binding, a failed focus, or an Orca without these methods (`orca.host.has`): the id
-is dropped and a console is created as before; an incomplete list creates without dropping. It never calls
-`orca terminal switch`, never reads or types into a terminal, and never finds a console it did not create.
+for this worker session, the terminal ids `terminal.create` returned for each console kind and workspace (at
+most 8, newest last), with the binding they were created for. On the next click for the same kind and binding,
+it asks `terminal.list` for that workspace, verifies the binding again against a fresh inventory, and calls
+`terminal.focus` on the newest tracked id still listed instead of creating a second console
+(`terminal_focused`, or `terminal_open` when Orca answers `focused: false`; either way the terminal is open,
+which is all the host API proves, not that the command still runs). Ids a complete list no longer shows are
+dropped; an incomplete list drops nothing, so an id it could not rule out stays a candidate. A changed
+binding refuses; nothing listed, a failed focus, or an Orca without these methods (`orca.host.has`) creates
+a console as before. Opens for one kind and workspace run one at a time, so overlapping clicks or palette
+commands make one console. It never calls `orca terminal switch`, never reads or types into a terminal, and never finds a console it did not create.
 
 ## Selection is exact
 
