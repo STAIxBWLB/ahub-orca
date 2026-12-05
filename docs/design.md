@@ -57,8 +57,8 @@ it asks `terminal.list` for that workspace, verifies the binding again against a
 (`terminal_focused`, or `terminal_open` when Orca answers `focused: false`; either way the terminal is open,
 which is all the host API proves, not that the command still runs). Ids a complete list no longer shows are
 dropped; an incomplete list drops nothing, so an id it could not rule out stays a candidate. A changed
-binding refuses; nothing listed, a failed focus, or an Orca without these methods (`orca.host.has`) creates
-a console as before. Opens for one kind and workspace run one at a time, so overlapping clicks or palette
+binding refuses; nothing listed, a failed focus (which keeps the id), or an Orca without these methods
+(`orca.host.has`) creates a console as before, verifying the binding again first whenever the host was asked. Opens for one kind and workspace run one at a time, so overlapping clicks or palette
 commands make one console, and one that waited verifies the workspace again before it shows or creates
 anything. A list Orca cut short (over 50 terminals) cannot rule an id out, so a console is created then, as
 before #16, rather than refusing for as long as the workspace has that many terminals. It never calls `orca terminal switch`, never reads or types into a terminal, and never finds a console it did not create.

@@ -477,3 +477,22 @@ test("#16: a console a cut-short list never ruled out is still found after many 
   expect(await s.instance.open({ kind: "console", snapshot: snap })).toEqual({ ok: true, status: "terminal_focused" });
   expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(11);
 });
+
+test("#16: a fall-through after the host was asked verifies again before showing the workspace; a failed focus keeps its id", async () => {
+  const s = setup(); s.host.terminalFocus = true;
+  const snap = s.snapshot("ws-a", s.root);
+  expect((await s.instance.open({ kind: "console", snapshot: snap })).status).toBe("terminal_created");
+  s.host.live.delete("t-1"); // nothing tracked is listed, and the workspace moves while the list is answered
+  s.host.duringTerminalList = async () => { s.fake.setRoster([{ ...s.rows[0]!, hostId: "far" }, s.rows[1]!]); s.host.duringTerminalList = undefined; };
+  expect(await s.instance.open({ kind: "console", snapshot: snap })).toMatchObject({ ok: false, refusal: "remote", command: "'ahub' 'console'" });
+  expect(s.fake.openedWorkspaceIds).toEqual(["ws-a"]); // only the first open showed it
+
+  const f = setup(); f.host.terminalFocus = true;
+  const fsnap = f.snapshot("ws-a", f.root);
+  expect((await f.instance.open({ kind: "console", snapshot: fsnap })).status).toBe("terminal_created");
+  f.host.focusResult = "throw";
+  expect((await f.instance.open({ kind: "console", snapshot: fsnap })).status).toBe("terminal_created"); // t-2
+  f.host.live.delete("t-2"); f.host.focusResult = true; // the fallback is closed; t-1 was never shown closed
+  expect(await f.instance.open({ kind: "console", snapshot: fsnap })).toEqual({ ok: true, status: "terminal_focused" });
+  expect(f.host.focused).toEqual(["t-1"]); expect(f.host.terminals).toHaveLength(2);
+});

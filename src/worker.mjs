@@ -69,6 +69,7 @@ export function createCompanion(ports) {
   // The consoles this worker created in this session, by entry kind and workspace id, with the binding they were created for (#16). Held in worker memory: never written to storage, a setting or this plugin's log, and never returned to the panel (Orca's own audit log records the host calls, ids included). Each key
   // keeps the ids it created, newest last, until a complete `terminal.list` of that workspace no longer lists them, so an id an incomplete list could not rule out stays a candidate.
   const consoles = new Map();
+  const RECHECK = Symbol("recheck");
   const verifiedNow = async binding => {
     const ctx = await context();
     if (ctx.settings.ahubInvalid) return refuse("invalid_setting");
@@ -87,8 +88,9 @@ export function createCompanion(ports) {
     return run;
   };
   /**
-   * Focus the newest console this worker made for the same kind and binding that Orca still lists in that workspace. Returns an outcome, or undefined to create one. The binding is verified
-   * again after the list, right before the focus, because the workspace can change while the host answers.
+   * Focus the newest console this worker made for the same kind and binding that Orca still lists in that workspace. Returns an outcome or a refusal; `undefined` to create one with nothing
+   * asked of the host; or RECHECK to create one after the host was asked, because the workspace can change while the host answers. For the same reason the binding is verified again after
+   * the list, right before the focus.
    */
   async function focusKnown(key, binding) {
     const known = consoles.get(key);
@@ -96,17 +98,18 @@ export function createCompanion(ports) {
     if (!same(known.binding, binding)) { consoles.delete(key); return undefined; }
     if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
     let got;
-    try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return undefined; }
-    if (!got || !Array.isArray(got.terminals)) return undefined;
+    try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return RECHECK; }
+    if (!got || !Array.isArray(got.terminals)) return RECHECK;
     const ids = new Set(got.terminals.filter(t => t && typeof t.id === "string").map(t => t.id));
     if (got.truncated === false) known.ids = known.ids.filter(id => ids.has(id));
-    if (!known.ids.length) { consoles.delete(key); return undefined; }
+    if (!known.ids.length) { consoles.delete(key); return RECHECK; }
     const terminalId = [...known.ids].reverse().find(id => ids.has(id));
-    if (!terminalId) return undefined;
+    if (!terminalId) return RECHECK;
     const fresh = await verifiedNow(binding);
     if (!fresh.ok) return fresh;
     let result;
-    try { result = await ports.host.call("terminal.focus", { terminalId }); } catch { known.ids = known.ids.filter(id => id !== terminalId); return undefined; }
+    // A failed focus does not show the terminal closed, so its id stays a candidate until a complete list no longer shows it.
+    try { result = await ports.host.call("terminal.focus", { terminalId }); } catch { return RECHECK; }
     // `focused: false` means a newer focus request won or the window did not move: the terminal is still open, so a second console is never created for it.
     return { ok: true, status: result?.focused === true ? "terminal_focused" : "terminal_open" };
   }
@@ -154,7 +157,8 @@ export function createCompanion(ports) {
     // A request that waited behind another one for this key verifies the workspace again before anything is shown, focused or created.
     if (waited) { const now = await verifiedNow(binding); if (!now.ok) return now; }
     const again = await focusKnown(key, binding);
-    if (again) return again;
+    if (again === RECHECK) { const now = await verifiedNow(binding); if (!now.ok) return now; }
+    else if (again) return again;
     // Otherwise show the workspace, then create a terminal in it that runs fixed words. Orca creates it in the background, so the person still selects its tab.
     if (!ports.host.has("workspace.open") || !ports.host.has("terminal.create")) return { ...refuse("not_offered"), command: terminalCommand(entry.argv) };
     try {
