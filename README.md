@@ -209,7 +209,9 @@ checked against fixtures only.
 - **No background refresh.** Status and project badges are read only when you click or refresh; Orca's
   workspace events redraw only Orca's list.
 - **Orca agent markers need an event.** A pane is known once its agent has reported a status change to Orca
-  since the plugin started; until then its peer is not marked. Markers need Orca's host API 1.7 (its events name
+  since the plugin's worker last started; until then its peer is not marked. The worker keeps this in memory
+  only, so when Orca restarts it (including stopping an idle worker and starting it again for the panel) the
+  markers return with each agent's next status change. Markers need Orca's host API 1.7 (its events name
   the workspace by the id the workspace list uses); on an older Orca no peer is marked. Checked against fixtures
   only until the native receipt is run.
 - **The focused hint is a guess.** Orca's focus event names a workspace by display name and branch, not by
