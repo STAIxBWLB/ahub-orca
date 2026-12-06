@@ -13,8 +13,8 @@
   (source and hash in [contract/SOURCE.md](contract/SOURCE.md)). An older ahub that does not report a status
   field shows "unavailable version" in the status view instead of a wrong value. The open buttons use
   `ahub ui`, `ahub console` and `acon ui`, which predate the contract.
-- **Orca agent markers (#17, unreleased).** Use Orca's `agent.status.changed` event (`workspaceListId` from host
-  API 1.7, the raw `workspaceId` before), so `engines.orca` stays `>=1.4.252`, and ahub 0.53.0 or newer
+- **Orca agent markers (#17, unreleased).** Use Orca's `agent.status.changed` event and its `workspaceListId`
+  (host API 1.7); an older Orca loads the plugin but marks no peer, so `engines.orca` stays `>=1.4.252`, and ahub 0.53.0 or newer
   (contract v2 `peers.<id>.orcaPaneKey`); an older hub shows no marker.
 - **Platforms.** Only `macos-local-desktop` is in scope, and it is checked against fixtures only. Every
   combination and its verdict is in [support-matrix.json](support-matrix.json).

@@ -26,7 +26,7 @@ function setup(peers: Record<string, unknown>) {
 test("AC5: a peer Orca started is marked by its pane key in the selected workspace only, and neither the key nor any free text leaves", async () => {
   const s = setup({ claude: { state: "busy", queued: 0, orcaPaneKey: "tab-1:leaf-1", accountLabel: "work@example.com" }, codex: { state: "idle", queued: 1, orcaPaneKey: "tab-9:leaf-9" }, kimi: { state: "idle", queued: 0 } });
   s.instance.notePane({ workspaceId: "raw-a", workspaceListId: "ws-a", paneKey: "tab-1:leaf-1", state: "working", receivedAt: 1 });
-  s.instance.notePane({ workspaceId: "ws-b", paneKey: "tab-9:leaf-9", state: "working", receivedAt: 1 });
+  s.instance.notePane({ workspaceId: "raw-b", workspaceListId: "ws-b", paneKey: "tab-9:leaf-9", state: "working", receivedAt: 1 });
   const reading = await s.instance.status({ snapshot: s.snapshot });
   expect(reading.peers).toEqual([
     { id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true },
@@ -36,12 +36,12 @@ test("AC5: a peer Orca started is marked by its pane key in the selected workspa
   expect(JSON.stringify(reading)).not.toMatch(/tab-|leaf-|example\.com/);
 });
 
-test("a pane that moved workspace, an event without a workspace and a malformed event never mark a peer here", async () => {
+test("a pane that moved workspace, an event without a list id (before host API 1.7, or none) and a malformed event never mark a peer here", async () => {
   const s = setup({ claude: { state: "busy", queued: 0, orcaPaneKey: "p1" }, codex: { state: "busy", queued: 0, orcaPaneKey: "p2" }, pi: { state: "busy", queued: 0, orcaPaneKey: "x\ny" } });
   s.instance.notePane({ workspaceListId: "ws-a", paneKey: "p1", state: "working", receivedAt: 1 });
   s.instance.notePane({ workspaceListId: "ws-z", paneKey: "p1", state: "working", receivedAt: 2 });
+  // a raw id equal to the list id still marks nothing: only workspaceListId names a workspace.list row
   s.instance.notePane({ workspaceId: "ws-a", paneKey: "p2", state: "working", receivedAt: 1 });
-  s.instance.notePane({ workspaceId: null, paneKey: "p2", state: "done", receivedAt: 2 });
   for (const bad of [null, "x", { paneKey: 7 }, { paneKey: "x".repeat(3000), workspaceId: "ws-a" }]) s.instance.notePane(bad);
   const reading = await s.instance.status({ snapshot: s.snapshot });
   expect(reading.peers.map((p: any) => [p.id, p.orcaPane])).toEqual([["claude", false], ["codex", false], ["pi", undefined]]);

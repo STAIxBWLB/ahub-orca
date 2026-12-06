@@ -49,7 +49,7 @@ contents, one-time links or task text in this file: ids and counts only.
 
 | # | Step | Record |
 | --- | --- | --- |
-| 1 | `orca plugin validate .` and `orca plugin inspect .` | exit codes; the access shown matches README "Capabilities asked for" (yes / no) |
+| 1 | `orca plugin validate .` and `orca plugin inspect .` | exit codes; the access shown matches README "Capabilities asked for" (yes / no); `agent:read` and the `agent.status.changed` event are listed (yes / no; the pinned CLI's output is in [receipts/2026-12-06-17-markers-inspect.md](receipts/2026-12-06-17-markers-inspect.md)) |
 | 2 | `orca plugin dev load .`, then `--approve <fingerprint>` | approval needed (yes / no); loaded (yes / no) |
 | 3 | Leave both host settings at their defaults ("Other host ids that mean this Mac" empty, "Treat a missing host id as this Mac" off), and use a workspace whose host id is `local` (`orca host list --json` names this machine `local`). If the only local workspace has no host id (a project-group folder can be like that), turn on "Treat a missing host id as this Mac" and say so here | the host id of the workspace used is `local` or null (state which; record no other value) |
 | 4 | Open the agent-hub panel | the workspace is listed and selectable (yes / no); a refusal sentence if not. A `local` workspace must be selectable with both settings at their defaults (#12) |

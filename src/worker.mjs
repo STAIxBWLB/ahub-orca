@@ -286,7 +286,8 @@ export function createCompanion(ports) {
   const panes = new Map();
   function notePane(payload) {
     if (!payload || typeof payload !== "object" || typeof payload.paneKey !== "string" || payload.paneKey.length > 2048) return;
-    const id = typeof payload.workspaceListId === "string" ? payload.workspaceListId : typeof payload.workspaceId === "string" ? payload.workspaceId : null;
+    // Only `workspaceListId` (host API 1.7) is the id `workspace.list` uses; the raw `workspaceId` can differ, so an event without it marks nothing.
+    const id = typeof payload.workspaceListId === "string" ? payload.workspaceListId : null;
     panes.delete(payload.paneKey);
     if (id === null) return;
     panes.set(payload.paneKey, id);
