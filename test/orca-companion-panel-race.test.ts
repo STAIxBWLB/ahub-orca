@@ -425,3 +425,38 @@ test("U4: two workspace events before the first list reply still keep a selectio
   f.emit("workspace.removed", { workspaceId: "x" }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
   expect(f.state().selected).toBeNull();
 });
+
+// #17: the join checkbox and the screen buttons do not invalidate each other's replies; only a new selection does.
+const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+test("join: Show status during the join read keeps the checkbox, and a toggle during Show status keeps the buttons", async () => {
+  const f = fixture(); await f.initial(); await f.choose(0);
+  const named_ = (name: string) => f.requests.filter(r => r.name === name);
+  const status = f.get("statusbtn").click();
+  named_("join.get")[0]!.reply.resolve({ ok: true, on: true }); await flush();
+  expect(f.get("joinrow").hidden).toBe(false); expect(f.get("join").checked).toBe(true); expect(f.get("join").disabled).toBe(false);
+  // toggle off while the status read is still pending
+  f.get("join").checked = false; const toggling = f.get("join").listeners.get("change")!();
+  expect(f.get("join").disabled).toBe(true);
+  named_("status.read")[0]!.reply.resolve({ ok: true, state: "running", version: "0.53.0", tasks: {}, peers: [{ id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true }], missing: [], ageMs: 0, fetchedAt: Date.now() }); await status;
+  expect(f.get("statusbtn").disabled).toBe(false); expect(f.get("console").disabled).toBe(false);
+  expect(JSON.stringify(f.get("statuspeers").children.map((li: any) => li.children.map((c: any) => c.textContent ?? c)))).toContain("Orca agent here");
+  named_("join.set")[0]!.reply.resolve({ ok: true, on: false }); await toggling;
+  expect(f.get("join").disabled).toBe(false); expect(f.get("join").checked).toBe(false);
+  // a refused toggle puts the box back and says why
+  f.get("join").checked = true; const refused = f.get("join").listeners.get("change")!();
+  named_("join.set")[1]!.reply.resolve({ ok: false, refusal: "needs_v2", guidance: "TOO OLD" }); await refused;
+  expect(f.get("join").checked).toBe(false); expect(f.get("status").textContent).toBe("TOO OLD");
+});
+
+test("join: a notice is shown and acknowledged by its number; a reply for an older selection is dropped and acknowledges nothing", async () => {
+  const f = fixture(); await f.initial(); await f.choose(0);
+  const first = f.requests.filter(r => r.name === "join.get")[0]!;
+  await f.choose(1);
+  first.reply.resolve({ ok: true, on: false, notice: "OLD NOTICE", noticeId: 3 }); await flush();
+  expect(f.get("status").textContent).not.toBe("OLD NOTICE");
+  expect(f.requests.filter(r => r.name === "join.get" && "shown" in r.input)).toEqual([]);
+  const second = f.requests.filter(r => r.name === "join.get").at(-1)!;
+  second.reply.resolve({ ok: true, on: true, notice: "NOT JOINED", noticeId: 4 }); await flush();
+  expect(f.get("status").textContent).toBe("NOT JOINED");
+  expect(f.requests.filter(r => r.name === "join.get").at(-1)!.input).toMatchObject({ snapshot: { id: "b" }, shown: 4 });
+});

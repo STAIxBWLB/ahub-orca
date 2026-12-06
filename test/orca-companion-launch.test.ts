@@ -66,7 +66,7 @@ test("AC2: with joining on, a Claude or Codex launch carries the command and env
   expect(s.cli.calls).toHaveLength(3);
 });
 
-test("AC3: a failed, slow or unreadable `launch-line` leaves the launch unchanged and one notice, read once", async () => {
+test("AC3: a failed, slow or unreadable `launch-line` leaves the launch unchanged and one notice, kept until the panel says it showed it", async () => {
   const cases: [OrcaCompanionFixtureCliResponse, string][] = [
     [{ stdout: "", stderr: "ahub: no hub running for /secret", exitCode: 1 }, "did not succeed"],
     [{ stdout: "", exitCode: 0, timedOut: true }, "did not answer in time"],
@@ -82,8 +82,24 @@ test("AC3: a failed, slow or unreadable `launch-line` leaves the launch unchange
     const got = await s.instance.handlers["join.get"]({ snapshot: s.snapshot });
     expect(got.on).toBe(true); expect(got.notice).toContain(words); expect(got.notice).toContain("It started as usual.");
     expect(JSON.stringify(got) + s.logs.join("\n")).not.toContain("secret");
-    expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).notice).toBeUndefined();
+    // a reply the panel dropped (a newer selection) loses nothing: the notice is still there
+    expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).noticeId).toBe(got.noticeId);
+    // a stale acknowledgement clears nothing; the shown one clears it
+    expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot, shown: got.noticeId + 1 })).notice).toBe(got.notice);
+    expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot, shown: got.noticeId })).notice).toBeUndefined();
   }
+});
+
+test("an opt-in list the store could not read is never overwritten, and the hook then runs nothing", async () => {
+  const s = setup([STATUS("0.53.0")]);
+  s.host.store.set("join", [s.snapshot, { id: "ws-b", hostId: "local", root: s.b, kind: "folder" }]);
+  const call = s.host.call.bind(s.host);
+  s.host.call = async (method: string, params?: any) => { if (method === "storage.get") throw Object.assign(Error("x"), { code: "unavailable" }); return call(method, params); };
+  expect(await s.instance.handlers["join.set"]({ snapshot: s.snapshot, on: false })).toMatchObject({ ok: false, refusal: "not_offered" });
+  expect(await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).toMatchObject({ ok: false, refusal: "not_offered" });
+  expect(await s.instance.launch(s.event())).toBeUndefined();
+  expect(s.host.store.get("join")).toHaveLength(2);
+  expect(s.cli.calls).toEqual([]);
 });
 
 test("AC4: a remote workspace, a hub older than 0.53.0 and a stopped hub never get joining turned on, and a workspace that changed is never rewritten", async () => {

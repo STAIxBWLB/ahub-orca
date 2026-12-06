@@ -297,26 +297,34 @@ export function createCompanion(ports) {
   // written only after the binding verifies and the hub answers with a version that has `launch-line`, and an entry is used only while the same binding still verifies.
   const JOIN_KEY = "join";
   const joined = {
-    async get() { if (!ports.host.has("storage.get")) return []; try { const got = await ports.host.call("storage.get", { key: JOIN_KEY }); return Array.isArray(got?.value) ? got.value.map(readSnapshot).filter(Boolean).slice(0, MAX_JOINED) : []; } catch { return []; } },
+    // undefined when the store could not be read: the hook then runs nothing, and a write is refused rather than built on a list it never saw
+    async get() { if (!ports.host.has("storage.get")) return undefined; try { const got = await ports.host.call("storage.get", { key: JOIN_KEY }); return got?.value == null ? [] : Array.isArray(got.value) ? got.value.map(readSnapshot).filter(Boolean).slice(0, MAX_JOINED) : []; } catch { return undefined; } },
     async set(value) { if (!ports.host.has("storage.set")) return false; try { await ports.host.call("storage.set", { key: JOIN_KEY, value }); return true; } catch { return false; } },
   };
-  // The last launch this worker left unchanged for a reason the person can act on, by binding. Memory only; read once by the panel, then gone.
+  // The last launch this worker left unchanged for a reason the person can act on, by binding, with a number. Memory only; it stays until the panel says it showed that number.
   const notices = new Map();
+  let noticeSeq = 0;
   const bindingKey = b => JSON.stringify([b.id, b.hostId, b.root, b.kind]);
 
+  /** The stored setting of one binding and its pending notice. `shown`, the number of a notice the panel has shown, clears that notice and nothing newer. */
   async function joinGet(input) {
-    const value = exact(input, ["snapshot"]);
+    const value = exact(input, ["snapshot"]) ?? exact(input, ["snapshot", "shown"]);
     const snapshot = value && readSnapshot(value.snapshot);
-    if (!snapshot) return done("join.get", refuse("bad_request"));
-    const key = bindingKey(snapshot), notice = notices.get(key);
-    notices.delete(key);
-    return done("join.get", { ok: true, on: (await joined.get()).some(b => same(b, snapshot)), ...(notice ? { notice: JOIN_NOTICES[notice] } : {}) });
+    if (!snapshot || "shown" in value && !Number.isSafeInteger(value.shown)) return done("join.get", refuse("bad_request"));
+    const key = bindingKey(snapshot);
+    if ("shown" in value && notices.get(key)?.seq === value.shown) notices.delete(key);
+    const stored = await joined.get();
+    if (stored === undefined) return done("join.get", refuse("not_offered"));
+    const notice = notices.get(key);
+    return done("join.get", { ok: true, on: stored.some(b => same(b, snapshot)), ...(notice ? { notice: JOIN_NOTICES[notice.code], noticeId: notice.seq } : {}) });
   }
   const joinSet = input => serial(() => joinSetNow(input));
   async function joinSetNow(input) {
     const value = exact(input, ["snapshot", "on"]);
     if (!value || typeof value.on !== "boolean" || !readSnapshot(value.snapshot)) return done("join.set", refuse("bad_request"));
-    const rest = (await joined.get()).filter(b => !same(b, value.snapshot));
+    const stored = await joined.get();
+    if (stored === undefined) return done("join.set", refuse("not_offered"));
+    const rest = stored.filter(b => !same(b, value.snapshot));
     // Turning it off needs nothing but the store: the person can always stop a rewrite, even of a workspace that is gone.
     if (!value.on) return done("join.set", await joined.set(rest) ? { ok: true, on: false } : refuse("not_offered"));
     // Turning it on: the same binding checks as an open, then this project's own hub must say it has `launch-line`.
@@ -336,7 +344,7 @@ export function createCompanion(ports) {
   async function launch(event) {
     if (!event || typeof event !== "object" || !LAUNCH_KINDS.includes(event.agent) || typeof event.workspaceId !== "string") return undefined;
     const optedIn = await joined.get();
-    if (!optedIn.length) return undefined;
+    if (!optedIn?.length) return undefined;
     const ctx = await context();
     if (ctx.settings.ahubInvalid) return undefined;
     const raw = await inventory();
@@ -356,7 +364,7 @@ export function createCompanion(ports) {
     log("launch.join: ok");
     return { command: line.command, env: { ...(event.env && typeof event.env === "object" ? event.env : {}), ...line.env } };
   }
-  const unchanged = (binding, code) => { notices.set(bindingKey(binding), code); log("launch.join: " + code); return undefined; };
+  const unchanged = (binding, code) => { notices.set(bindingKey(binding), { code, seq: ++noticeSeq }); log("launch.join: " + code); return undefined; };
 
   // Which Orca pane is in which workspace, from Orca's own `agent.status.changed` events: Orca's agent list carries no pane key, and a hub peer's `orcaPaneKey` is that key. Memory only,
   // the newest MAX_PANES panes; a pane no event has named yet is simply not marked.

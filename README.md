@@ -54,7 +54,9 @@ asks for, and you approve it before it runs.
 1. Open **Settings → Plugins**.
 2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.1.2`.
    Keep `#v0.1.2` at the end so the release tag is installed.
-3. Review and approve the **trusted worker**, the six capabilities and the launch hook listed under [Access and privacy](#access-and-privacy).
+3. Review and approve the **trusted worker** and the five capabilities Orca lists for v0.1.2. The sixth
+   capability and the launch hook under [Access and privacy](#access-and-privacy) come with joining, which is
+   not in a release yet; a version that has them asks for approval again.
 
 Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.1.2`. It stops at the approval
 step and prints the fingerprint to approve.
@@ -123,7 +125,8 @@ Under **Settings → Plugins → agent-hub**:
 
 ## Access and privacy
 
-The plugin asks for six capabilities and one hook, and nothing else:
+This development build asks for six capabilities and one hook, and nothing else (v0.1.2 asks for the first
+five; `agent:read` and the hook come with joining):
 
 | Capability | Used for |
 | --- | --- |
