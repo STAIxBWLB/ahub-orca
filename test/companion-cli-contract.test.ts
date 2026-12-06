@@ -32,12 +32,8 @@ test("every ahub command the companion runs or types is a listed argv form", () 
   const listed = (bin: string, argv: string[]) => contract.commands.some((c: { bin?: string; argv: string[] }) => (c.bin ?? "ahub") === bin && JSON.stringify(c.argv) === JSON.stringify(argv));
   // the status read and the projects read (#5 U3): fixed argvs run by the worker
   const worker = code(read("src/worker.mjs"));
-  // the launch hook passes Orca's agent kind as `<kind>`, only after checking it is one the contract lists (#17)
-  const run = [...worker.matchAll(/argv:\s*(\[[^\]]*\])/g)].map(m => JSON.parse(m[1]!.replace(/'/g, '"').replace("event.agent", '"<kind>"')) as string[]);
-  expect(run).toEqual([["status", "--json"], ["projects", "--json"], ["launch-line", "<kind>", "--json"]]);
-  expect(companion.LAUNCH_KINDS).toEqual(contract.launchLine.kinds);
-  expect(contract.launchLine.startsProcess).toBe(false);
-  expect(companion.LAUNCH_LINE_SINCE).toBe(contract.since);
+  const run = [...worker.matchAll(/argv:\s*(\[[^\]]*\])/g)].map(m => JSON.parse(m[1]!.replace(/'/g, '"')) as string[]);
+  expect(run).toEqual([["status", "--json"], ["projects", "--json"]]);
   for (const argv of run) expect(listed("ahub", argv), argv.join(" ")).toBe(true);
   // the entry points: the dashboard (CLI), the console and the family console (typed into a terminal)
   const source = code(read("src/companion.mjs"));
@@ -94,12 +90,3 @@ test("the reader does not touch needs or any other path the contract lists but t
   expect(code(read("src/worker.mjs")) + code(read("src/companion.mjs"))).not.toMatch(/\bparsed\.|\blist\.[a-z]/);
 });
 
-test("every launch-line field the reader touches is a listed path (#17)", () => {
-  const source = code(read("src/companion.mjs"));
-  const reader = source.slice(source.indexOf("export function readLaunchLine"));
-  expect(reader).toContain("const { command, env } = raw;");
-  const touched = ["command", "env", ...[...reader.matchAll(/\benv\.(\w+)/g)].map(m => `env.${m[1]}`)];
-  expect(touched.sort()).toEqual(["command", "env", "env.AGENTHUB_PROJECT_DIR", "env.AGENTHUB_STATE_DIR"]);
-  for (const path of touched) expect(contract.launchLine.response[path], path).toBeDefined();
-  expect(contract.launchLine.response["env.AGENTHUB_PROJECT_DIR"].type).toBe("absolute-path");
-});

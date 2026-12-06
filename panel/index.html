@@ -40,9 +40,6 @@
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
-  #joinrow { display: flex; gap: 6px; align-items: baseline; margin-top: 8px; }
-  #joinrow[hidden] { display: none; }
-  #joinrow input { margin: 0; flex: none; }
   #status { margin-top: 8px; min-height: 2.8em; }
   #status.bad { color: var(--orca-destructive, #c0392b); }
   li.row code { margin-right: 6px; }
@@ -87,7 +84,6 @@
   <button id="statusbtn" type="button" disabled>Show status</button>
   <button id="link" type="button" class="primary" hidden>Open the link</button>
 </div>
-<label id="joinrow" hidden><input id="join" type="checkbox" disabled><span>Join Claude and Codex started here to this project's agent-hub</span></label>
 <div id="status" role="status" aria-live="polite"></div>
 <div id="cmdbox" hidden><code id="cmd"></code><button id="copy" type="button">Copy command</button></div>
 <div id="statusbox" aria-live="polite" hidden>
@@ -126,37 +122,6 @@ const say = (text, bad = false, command = null) => { status.textContent = text; 
 const ask = (name, input) => orca.plugin.request(name, input, { timeoutMs: 30_000 });
 const setActions = on => { for (const id of ["dashboard", "console", "family", "statusbtn"]) $(id).disabled = !on; };
 const dropLink = () => { pendingLink = null; link.hidden = true; clearTimeout(linkTimer); };
-
-// Joining (#17), per workspace and off until the person turns it on here. The worker checks the hub's version before it turns it on, and a launch it could not join leaves one notice,
-// read when the workspace is selected or the panel is shown again. Reading it runs nothing.
-// The checkbox has its own request counter: Show status and the open buttons never invalidate a join reply, and a join reply never touches their buttons. Only a new selection or list does.
-const join = $("join");
-let joinGeneration = 0, joinBusy = false, joinReading = 0;
-function dropJoin() { joinGeneration++; joinBusy = false; joinReading = 0; $("joinrow").hidden = true; join.checked = false; join.disabled = true; }
-// One read at a time per selection: coming back to the panel asks again only when no read is in flight.
-async function readJoin() {
-  if (!selected || joinBusy || joinReading === joinGeneration) return;
-  const snapshot = Object.freeze({ ...selected }), forJoin = joinReading = joinGeneration;
-  let result;
-  try { result = await ask("join.get", { snapshot }); } catch { result = null; }
-  if (joinReading === forJoin) joinReading = 0;
-  if (forJoin !== joinGeneration || joinBusy || !result || !result.ok) return;
-  $("joinrow").hidden = false; join.checked = result.on; join.disabled = false;
-  // The worker keeps a notice until the panel says it showed it, so a reply dropped for a newer selection loses nothing.
-  if (result.notice) { say(result.notice, true); ask("join.get", { snapshot, shown: result.noticeId }).catch(() => {}); }
-}
-join.addEventListener("change", async () => {
-  if (!selected || joinBusy) return;
-  const on = join.checked, snapshot = Object.freeze({ ...selected }), forJoin = ++joinGeneration;
-  joinBusy = true; join.disabled = true; say(on ? "Checking this project's agent-hub..." : "Turning joining off...");
-  try {
-    const result = await ask("join.set", { snapshot, on });
-    if (forJoin !== joinGeneration) return;
-    if (!result.ok) { join.checked = !on; say(result.guidance, true, result.command); return; }
-    say(on ? "Claude and Codex you start in this workspace from Orca now join this project's agent-hub." : "Agents you start in this workspace from Orca start as usual, without joining.");
-  } catch { if (forJoin === joinGeneration) { join.checked = !on; say("The companion did not answer. Nothing was changed.", true); } }
-  finally { if (forJoin === joinGeneration) { joinBusy = false; if (selected) join.disabled = false; } }
-});
 
 // Orca's plugin frames refuse navigator.clipboard; execCommand("copy") works only inside the click that asked for it. If it fails, the text is left selected for Cmd+C.
 function copyText(text, button, fallback) {
@@ -226,9 +191,8 @@ function choose(li, row, remember = true) {
   for (const other of rows.children) { other.setAttribute("aria-selected", "false"); other.tabIndex = -1; }
   li.setAttribute("aria-selected", "true"); li.tabIndex = 0;
   selected = { id: row.id, hostId: row.hostId, root: row.root, kind: row.kind };
-  setActions(true); dropLink(); dropStatus(); dropJoin();
+  setActions(true); dropLink(); dropStatus();
   say("Selected. Choose a screen to open, or show its status.");
-  void readJoin();
   // Remembered for the palette commands. A store that is missing or refuses changes nothing here: the selection in this page still works.
   if (remember) ask("selection.remember", { snapshot: Object.freeze({ ...selected }) }).catch(() => {});
 }
@@ -281,7 +245,7 @@ function rowLines(li, row) {
 function renderRows(list) {
   listGeneration++; setup(null);
   rows.replaceChildren(); offrows.replaceChildren();
-  selected = null; setActions(false); dropLink(); dropStatus(); dropJoin();
+  selected = null; setActions(false); dropLink(); dropStatus();
   filter.value = ""; filter.hidden = list.length < FILTER_FROM;
   let first = true, off = 0;
   for (const row of list) {
@@ -350,7 +314,7 @@ filter.addEventListener("input", applyFilter);
 async function refresh(event = null) {
   const requestGeneration = ++generation;
   eventKeep = event ? event.keep : null;
-  selected = null; setActions(false); dropLink(); dropStatus(); dropJoin();
+  selected = null; setActions(false); dropLink(); dropStatus();
   say("Reading Orca's workspaces...");
   try {
     const result = await ask("workspaces.list", undefined);
@@ -423,8 +387,8 @@ for (const [id, url] of Object.entries(PAGES)) $(id).addEventListener("click", a
   try { await orca.shell.openExternal(url); } catch { say("Orca could not open " + url + ". Open it in a browser."); }
 });
 $("statusbtn").addEventListener("click", readStatus);
-window.addEventListener("focus", () => { drawStatus(); void readJoin(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { drawStatus(); void readJoin(); } });
+window.addEventListener("focus", drawStatus);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) drawStatus(); });
 $("refresh").addEventListener("click", () => refresh());
 $("dashboard").addEventListener("click", () => open("dashboard"));
 $("console").addEventListener("click", () => open("console"));

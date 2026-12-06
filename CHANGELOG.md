@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- Join agents started here (#17): a per-workspace opt-in, off by default, that lets a Claude or Codex agent started from Orca join the project's agent-hub with the command and environment `ahub launch-line` prints (agent-hub 0.53.0, companion CLI contract v2). A failed, slow or unexpected answer leaves the launch unchanged and one notice in the panel. Adds the `agent.launch.before` hook, the `agent.status.changed` event and the `agent:read` capability, so updating asks for approval again.
-- Status view: peers that run in one of the selected workspace's Orca panes are marked "Orca agent here", matched by pane key; the key never reaches the panel.
-- Contract: the companion now reads companion CLI contract v2 (copied from agent-hub v0.53.0); a v1 hub keeps working for everything but joining.
+- Status view (#17): peers that run in one of the selected workspace's Orca panes are marked "Orca agent here", matched by the pane key in Orca's agent status events against the hub's `orcaPaneKey`; the key never reaches the panel. Adds the `agent.status.changed` event and the `agent:read` capability, so updating asks for approval again.
+- Contract: the companion now reads companion CLI contract v2 (copied from agent-hub v0.53.0); a hub on v1 keeps working, without the marker.
 
 ## 0.1.2
 

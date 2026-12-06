@@ -39,7 +39,7 @@ function deferred() {
 const workspaces = ["a", "b"].map(id => ({ id, name: id, branch: "main", root: `/fixture/${id}`, hostId: "local", kind: "worktree", selectable: true }));
 function fixture() {
   const elements = new Map(["rows", "status", "link", "refresh", "dashboard", "console", "family", "statusbtn", "statusbox", "statusline", "statuspeers", "statusnote",
-    "filter", "offrows", "unavailable", "offcount", "cmdbox", "cmd", "copy", "statebadge", "setup", "help", "troubleshoot", "issues", "footver", "join", "joinrow"].map(id => [id, new Element()]));
+    "filter", "offrows", "unavailable", "offcount", "cmdbox", "cmd", "copy", "statebadge", "setup", "help", "troubleshoot", "issues", "footver"].map(id => [id, new Element()]));
   for (const id of ["dashboard", "console", "family", "statusbtn"]) elements.get(id)!.disabled = true;
   elements.get("link")!.hidden = true;
   elements.get("statusbox")!.hidden = true;
@@ -209,7 +209,7 @@ test("U2: arrow keys move focus between rows and Enter selects exactly as a clic
   expect(f.state().selected).toBeNull();
   rows.key("Enter", b);
   expect(f.state().selected?.id).toBe("b"); expect(b.attributes.get("aria-selected")).toBe("true"); expect(a.attributes.get("aria-selected")).toBe("false");
-  expect(f.get("console").disabled).toBe(false); expect(f.requests.map(r => r.name)).toEqual(["workspaces.list", "projects.read", "selection.recall", "join.get", "selection.remember"]); // selecting asks the worker only to remember it and to read its stored join setting (#17), which runs nothing
+  expect(f.get("console").disabled).toBe(false); expect(f.requests.map(r => r.name)).toEqual(["workspaces.list", "projects.read", "selection.recall", "selection.remember"]); // selecting asks the worker only to remember it
   rows.key(" ", a); expect(f.state().selected?.id).toBe("a");
   expect(rows.key("x", a)).toBe(false);
 });
@@ -388,12 +388,12 @@ test("U4: Orca's workspace events redraw the list, keep a selection still drawn 
   named(f, "projects.read")[0]!.reply.resolve({ ok: true, hubs: [{ id: "a", hostId: "local", root: "/fixture/a", kind: "worktree", state: "running" }] }); await Promise.resolve(); await Promise.resolve();
   await f.choose(1); const before = f.requests.length;
   f.emit("workspace.created", { workspace: { id: "c" } }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "join.get"]); // no projects.read, no recall, no remember; the kept selection reads its stored join setting (#17), which runs nothing
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list"]); // no projects.read, no recall, no remember
   expect(f.state().selected?.id).toBe("b"); expect(f.get("status").textContent).toBe("Orca's workspaces changed. Your selection is still there.");
   expect(titleWords(f.get("rows").children[0])).toContain("hub running"); // the badge comes back from the last reading
   f.emit("workspace.removed", { workspaceId: "b" }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces.slice(0, 1) }); await Bun.sleep(0);
   expect(f.state().selected).toBeNull(); expect(f.get("status").textContent).toBe("That workspace is no longer in Orca's list. Select again."); expect(f.get("console").disabled).toBe(true);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "join.get", "workspaces.list"]);
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list"]);
 });
 
 test("U4: the focused-row hint marks only a single exact match, moves the Tab stop only while nothing is selected, and never selects or focuses", async () => {
@@ -418,7 +418,7 @@ test("U4: two workspace events before the first list reply still keep a selectio
   f.emit("workspace.created", { workspace: { id: "c" } }); const first = f.requests.at(-1)!;
   f.emit("workspace.created", { workspace: { id: "d" } }); const second = f.requests.at(-1)!;
   second.reply.resolve({ ok: true, rows: workspaces }); first.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list", "join.get"]);
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list"]);
   expect(f.state().selected?.id).toBe("b"); expect(f.get("console").disabled).toBe(false);
   expect(f.get("status").textContent).toBe("Orca's workspaces changed. Your selection is still there.");
   const refreshing = f.get("refresh").click(); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await refreshing; // a refresh the person asks for starts clean
@@ -426,37 +426,11 @@ test("U4: two workspace events before the first list reply still keep a selectio
   expect(f.state().selected).toBeNull();
 });
 
-// #17: the join checkbox and the screen buttons do not invalidate each other's replies; only a new selection does.
-const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
-test("join: Show status during the join read keeps the checkbox, and a toggle during Show status keeps the buttons", async () => {
+test("#17: the status view marks a peer Orca runs here, and nothing else about its pane", async () => {
   const f = fixture(); await f.initial(); await f.choose(0);
-  const named_ = (name: string) => f.requests.filter(r => r.name === name);
-  const status = f.get("statusbtn").click();
-  named_("join.get")[0]!.reply.resolve({ ok: true, on: true }); await flush();
-  expect(f.get("joinrow").hidden).toBe(false); expect(f.get("join").checked).toBe(true); expect(f.get("join").disabled).toBe(false);
-  // toggle off while the status read is still pending
-  f.get("join").checked = false; const toggling = f.get("join").listeners.get("change")!();
-  expect(f.get("join").disabled).toBe(true);
-  named_("status.read")[0]!.reply.resolve({ ok: true, state: "running", version: "0.53.0", tasks: {}, peers: [{ id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true }], missing: [], ageMs: 0, fetchedAt: Date.now() }); await status;
-  expect(f.get("statusbtn").disabled).toBe(false); expect(f.get("console").disabled).toBe(false);
-  expect(JSON.stringify(f.get("statuspeers").children.map((li: any) => li.children.map((c: any) => c.textContent ?? c)))).toContain("Orca agent here");
-  named_("join.set")[0]!.reply.resolve({ ok: true, on: false }); await toggling;
-  expect(f.get("join").disabled).toBe(false); expect(f.get("join").checked).toBe(false);
-  // a refused toggle puts the box back and says why
-  f.get("join").checked = true; const refused = f.get("join").listeners.get("change")!();
-  named_("join.set")[1]!.reply.resolve({ ok: false, refusal: "needs_v2", guidance: "TOO OLD" }); await refused;
-  expect(f.get("join").checked).toBe(false); expect(f.get("status").textContent).toBe("TOO OLD");
-});
-
-test("join: a notice is shown and acknowledged by its number; a reply for an older selection is dropped and acknowledges nothing", async () => {
-  const f = fixture(); await f.initial(); await f.choose(0);
-  const first = f.requests.filter(r => r.name === "join.get")[0]!;
-  await f.choose(1);
-  first.reply.resolve({ ok: true, on: false, notice: "OLD NOTICE", noticeId: 3 }); await flush();
-  expect(f.get("status").textContent).not.toBe("OLD NOTICE");
-  expect(f.requests.filter(r => r.name === "join.get" && "shown" in r.input)).toEqual([]);
-  const second = f.requests.filter(r => r.name === "join.get").at(-1)!;
-  second.reply.resolve({ ok: true, on: true, notice: "NOT JOINED", noticeId: 4 }); await flush();
-  expect(f.get("status").textContent).toBe("NOT JOINED");
-  expect(f.requests.filter(r => r.name === "join.get").at(-1)!.input).toMatchObject({ snapshot: { id: "b" }, shown: 4 });
+  const reading = f.get("statusbtn").click();
+  f.requests.at(-1)!.reply.resolve({ ok: true, state: "running", version: "0.53.0", tasks: {}, peers: [{ id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true }, { id: "codex", state: "idle", queued: 0, attached: true, orcaPane: false }], missing: [], ageMs: 0, fetchedAt: Date.now() });
+  await reading;
+  const rows = f.get("statuspeers").children.map((li: any) => li.children.map((c: any) => c.textContent).join("|"));
+  expect(rows[0]).toContain("Orca agent here"); expect(rows[1]).not.toContain("Orca agent here");
 });

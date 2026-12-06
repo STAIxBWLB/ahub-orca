@@ -13,13 +13,6 @@
       "behaviour": "Workspaces bind to the exact id, host and real root; the dashboard, console and family console open; status reads on a click."
     },
     {
-      "id": "macos-local-launch-join",
-      "verdict": "fixture_only",
-      "receipt": "../native-receipt.md",
-      "reason": "The opt-in launch hook (#17) is checked against a fake host and a fake ahub only. No real Orca has run the hook, and that the id Orca gives a launch is the id its workspace list uses for a local workspace is read from Orca's host API notes, not observed; steps 15 to 19 of the native receipt are person-run and NOT RUN.",
-      "behaviour": "With joining on for a local workspace on agent-hub 0.53.0 or newer, a Claude or Codex launch from Orca starts with what `ahub launch-line` printed; any failure leaves it unchanged with one notice; peers in that workspace's Orca panes are marked."
-    },
-    {
       "id": "remote-workspace",
       "verdict": "unsupported",
       "receipt": "receipts/remote.md",

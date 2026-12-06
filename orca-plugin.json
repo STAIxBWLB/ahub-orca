@@ -26,9 +26,6 @@
     "keybindings": [
       { "command": "open-console", "key": "Mod+Alt+Shift+H", "when": "workspace" }
     ],
-    "hooks": [
-      { "event": "agent.launch.before", "onError": "pass" }
-    ],
     "events": [
       { "on": "agent.status.changed" }
     ],

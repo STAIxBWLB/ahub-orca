@@ -14,13 +14,6 @@ const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 const TASK_STATE = /^[a-z_]{1,32}$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]{1,32})?$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
-/** Whether a reported hub version is at least `floor` (both MAJOR.MINOR.PATCH); a pre-release of the floor itself counts as older. */
-export function versionAtLeast(version, floor) {
-  if (typeof version !== "string" || !VERSION.test(version)) return false;
-  const [a, b] = [version, floor].map(v => v.split(/[-+]/)[0].split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return !/^[0-9.]+-/.test(version);
-}
 
 const count = n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 1e9;
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);

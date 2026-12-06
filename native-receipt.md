@@ -60,17 +60,13 @@ contents, one-time links or task text in this file: ids and counts only.
 | 8a | Click **Show status** for the selected workspace (hub running) | the panel shows the version, task counts and peer states for the same project you selected (yes / no); no title, path or task text appears (yes / no) |
 | 8b | Stop the hub yourself (`ahub down` or equivalent) and click **Show status** again | the panel says offline and names `ahub up` (yes / no); nothing was started (yes / no) |
 | 8c | Leave a reading on screen for over a minute without clicking | it is labelled stale and nothing re-read it (yes / no) |
+| 8d | With agent-hub 0.53.0 or newer, start an agent in that workspace with `ahub claude` in an Orca terminal, let it change state once, then click **Show status** | that peer is marked **Orca agent here** (yes / no); a peer started outside Orca is not (yes / no) |
 | 9 | Before disabling: note running agents, worktrees and open terminals (counts only) | agents ___; worktrees ___; terminals ___ |
 | 10 | `orca plugin disable local.agent-hub-companion` | disabled (yes / no) |
 | 11 | After disabling: same counts as step 9 | agents ___; worktrees ___; terminals ___; unchanged (yes / no) |
 | 12 | With the plugin disabled, run `ahub console` and `ahub ui` yourself in a terminal in that workspace, and use Orca normally | both worked (yes / no); Orca unaffected (yes / no) |
 | 13 | `orca plugin dev unload .` (or uninstall) | removed (yes / no); `orca plugin list` no longer shows it (yes / no) |
 | 14 | `orca plugin logs local.agent-hub-companion` before removal | the log holds only lines like `entry.open: ok` and no path, name, link or output (yes / no) |
-| 15 | Joining (#17), before step 10, with the project's hub running on agent-hub 0.53.0 or newer: start a Claude agent in the workspace from Orca's own new-agent action, with joining off | started unchanged (yes / no); `ahub status` lists no new peer for it (yes / no) |
-| 16 | Turn on **Join Claude and Codex started here** for the selected workspace, then start a Claude agent from Orca again | the box stayed on (yes / no); `ahub status` lists the session as a peer (yes / no); **Show status** marks it **Orca agent here** (yes / no) |
-| 17 | Stop the hub yourself (`ahub down`), start a Claude agent from Orca, then select the workspace again in the panel | the agent started as usual (yes / no); the panel showed one notice that it was not joined (yes / no) |
-| 18 | Start a Claude agent from Orca in a second workspace where joining is off | started unchanged (yes / no) |
-| 19 | Turn joining off, start a Claude agent from Orca | started unchanged (yes / no) |
 
 ## Terminal focus recheck (O4, person-run leg)
 
