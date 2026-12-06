@@ -425,3 +425,12 @@ test("U4: two workspace events before the first list reply still keep a selectio
   f.emit("workspace.removed", { workspaceId: "x" }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
   expect(f.state().selected).toBeNull();
 });
+
+test("#17: the status view marks a peer Orca runs here, and nothing else about its pane", async () => {
+  const f = fixture(); await f.initial(); await f.choose(0);
+  const reading = f.get("statusbtn").click();
+  f.requests.at(-1)!.reply.resolve({ ok: true, state: "running", version: "0.53.0", tasks: {}, peers: [{ id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true }, { id: "codex", state: "idle", queued: 0, attached: true, orcaPane: false }], missing: [], ageMs: 0, fetchedAt: Date.now() });
+  await reading;
+  const rows = f.get("statuspeers").children.map((li: any) => li.children.map((c: any) => c.textContent).join("|"));
+  expect(rows[0]).toContain("Orca agent here"); expect(rows[1]).not.toContain("Orca agent here");
+});

@@ -23,7 +23,7 @@ agent-hub screen for it:
 | Open dashboard | runs `ahub ui` in the selected folder; ahub opens its own browser. If ahub only prints a one-time link, the panel shows an "Open the link" button | a short-lived child of the plugin worker |
 | Open console | Orca creates a terminal in that workspace running `'ahub' 'console'`; clicking again shows that terminal while it is open | a terminal you can see and close |
 | Open family console | the same, running `'acon' 'ui'` | a terminal you can see and close |
-| Show status | reads the project's public status once and shows counts and states: agent-hub version, tasks by state, each peer's state and queue | read-only, only when you click |
+| Show status | reads the project's public status once and shows counts and states: agent-hub version, tasks by state, each peer's state and queue, and **Orca agent here** on a peer that runs in one of this workspace's Orca panes | read-only, only when you click |
 
 It never approves, assigns, completes, retries, stops or upgrades anything, starts a hub, or writes
 configuration. Those decisions stay in the screens it opens.
@@ -32,8 +32,8 @@ configuration. Those decisions stay in the screens it opens.
 
 - **Orca desktop 1.4.252 or newer** on macOS. Other platforms are refused; see [Known limitations](#known-limitations).
 - **agent-hub (`ahub`) installed** on the same Mac, on `PATH` or set in the plugin's "ahub executable" setting.
-  The companion reads only what the [companion CLI contract v1](contract/companion-cli-v1.json) lists;
-  see [COMPATIBILITY.md](COMPATIBILITY.md) for versions.
+  The companion reads only what the [companion CLI contract v2](contract/companion-cli-v2.json) lists; a hub
+  on contract v1 works too, without the **Orca agent here** marker. See [COMPATIBILITY.md](COMPATIBILITY.md) for versions.
 - **An agent-hub project** in the workspace's folder. The console, dashboard and status need its hub
   running (`ahub up`); the companion never starts one.
 - `acon` installed, only for "Open family console".
@@ -48,7 +48,8 @@ asks for, and you approve it before it runs.
 1. Open **Settings → Plugins**.
 2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.1.2`.
    Keep `#v0.1.2` at the end so the release tag is installed.
-3. Review and approve the **trusted worker** and the five capabilities listed under [Access and privacy](#access-and-privacy).
+3. Review and approve the **trusted worker** and the five capabilities Orca lists for v0.1.2 (the next release
+   adds `agent:read`, listed under [Access and privacy](#access-and-privacy), and asks for approval again).
 
 Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.1.2`. It stops at the approval
 step and prints the fingerprint to approve.
@@ -109,7 +110,7 @@ Under **Settings → Plugins → agent-hub**:
 
 ## Access and privacy
 
-The plugin asks for five capabilities, and nothing else:
+This development build asks for six capabilities, and nothing else (v0.1.2 asks for the first five):
 
 | Capability | Used for |
 | --- | --- |
@@ -118,6 +119,7 @@ The plugin asks for five capabilities, and nothing else:
 | `terminal:send` | creating the console terminal (Orca requires it for `terminal.create`) |
 | `settings:own` | reading the three settings above |
 | `storage:own` | remembering the selected workspace for the panel and the palette commands |
+| `agent:read` | hearing Orca's agent status events, only to know which pane each agent runs in, for the **Orca agent here** marker |
 
 - **Only the selection is kept.** The plugin's own storage holds one value: the selected workspace's id,
   host, kind and real folder, written only after the worker verifies them and dropped once they no longer
@@ -126,7 +128,9 @@ The plugin asks for five capabilities, and nothing else:
   ids of the console terminals the plugin created are held in the plugin's memory until Orca stops it, and never
   written to its storage, settings or log. Orca's own audit log records the plugin's host calls, these ids included.
 - **Status is a closed projection.** Only counts, ids and fixed state words are copied out of `ahub status --json`;
-  no task title, peer activity line, notice or path is read.
+  no task title, peer activity line, notice, account label or path is read. A peer's Orca pane key is compared
+  with the panes Orca reported in the selected workspace and never leaves the worker; which pane is in which
+  workspace is held in the plugin's memory only.
 - **Project badges read two fields.** When the list shows a workspace this Mac can open, the worker runs
   `ahub projects --json` once and reads only each project's folder and hub state; only the matched
   workspaces, as Orca listed them, and their states reach the panel, which badges a row only if it is still
@@ -204,6 +208,12 @@ checked against fixtures only.
   The plugin never reads or types into a terminal.
 - **No background refresh.** Status and project badges are read only when you click or refresh; Orca's
   workspace events redraw only Orca's list.
+- **Orca agent markers need an event.** A pane is known once its agent has reported a status change to Orca
+  since the plugin's worker last started; until then its peer is not marked. The worker keeps this in memory
+  only, so when Orca restarts it (including stopping an idle worker and starting it again for the panel) the
+  markers return with each agent's next status change. Markers need Orca's host API 1.7 (its events name
+  the workspace by the id the workspace list uses); on an older Orca no peer is marked. Checked against fixtures
+  only until the native receipt is run.
 - **The focused hint is a guess.** Orca's focus event names a workspace by display name and branch, not by
   id, so two rows with the same name and branch get no hint.
 

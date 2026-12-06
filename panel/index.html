@@ -48,6 +48,7 @@
   #cmdbox[hidden] { display: none; }
   #statusbox { margin-top: 8px; box-sizing: border-box; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); background: var(--orca-card); }
   .badge { display: inline-block; padding: 0 6px; margin-right: 6px; font-size: 11px; line-height: 18px; border-radius: 9px; border: 1px solid var(--orca-border); color: var(--orca-muted-foreground); background: var(--orca-muted); }
+  .badge.here { margin: 0 0 0 6px; }
   .badge.good { color: var(--orca-primary-foreground); background: var(--orca-primary); border-color: var(--orca-primary); }
   .badge.bad { color: var(--orca-destructive, #c0392b); background: transparent; border-color: var(--orca-destructive, #c0392b); }
   .offscreen { position: fixed; left: -9999px; top: 0; }
@@ -96,7 +97,7 @@
   <button id="help" type="button">Help</button>
   <button id="troubleshoot" type="button">Troubleshooting</button>
   <button id="issues" type="button">Report an issue</button>
-  <span class="note">agent-hub companion <span id="footver">0.1.2</span>, ahub CLI contract v1</span>
+  <span class="note">agent-hub companion <span id="footver">0.1.2</span>, ahub CLI contract v2</span>
 </footer>
 <script type="module">
 // The panel stores nothing itself (no localStorage). It asks the worker to remember the chosen workspace's binding, which the worker verifies before every write and every use.
@@ -163,6 +164,8 @@ function drawStatus() {
     name.textContent = peer.id + " "; badge(state_, peer.state);
     more.textContent = (peer.attached ? "" : "not attached") + (peer.queued === null ? "" : (peer.attached ? "" : ", ") + peer.queued + " queued");
     li.append(name, state_, more);
+    // #17: a peer whose Orca pane Orca reported in this workspace; the pane key itself never reaches the panel
+    if (peer.orcaPane === true) { const here = document.createElement("span"); here.className = "badge here"; here.textContent = "Orca agent here"; li.append(here); }
     peers.append(li);
   }
   if (reading.peers === null) note.textContent = "Peers: unknown (this hub did not report them).";

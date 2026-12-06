@@ -11,6 +11,7 @@ export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboa
 const PROJECTS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 4 * 1024 * 1024 });
 /** What `ahub` prints, as its first words, when no hub runs for the project (src/hub/control-client.ts). Tested as a prefix and never returned. */
 const NO_HUB_PREFIX = "ahub: no hub running for ";
+const MAX_PANES = 1024;
 /** What an open of a console says, by status. The panel holds the same words. */
 export const TERMINAL_SENTENCES = Object.freeze({
   terminal_created: "A terminal was created in the workspace and is running the command. Select its tab to see it.",
@@ -201,7 +202,7 @@ export function createCompanion(ports) {
     try { parsed = JSON.parse(result.stdout); } catch { return done("status.read", refuse("unrecognized_output")); }
     // `ahub status --json` prints the status object itself.
     const fetchedAt = Date.now();
-    const reading = projectStatus(parsed, fetchedAt, fetchedAt);
+    const reading = projectStatus(parsed, fetchedAt, fetchedAt, key => panes.get(key) === verified.binding.id);
     return done("status.read", reading.ok ? { ...reading, fetchedAt } : reading);
   }
   const fixedReading = () => ({ version: null, tasks: null, peers: null, missing: [], ageMs: 0, fetchedAt: Date.now() });
@@ -280,6 +281,19 @@ export function createCompanion(ports) {
     return done("selection.recall", result.ok || !STALE.has(result.refusal) ? result : { ok: true, selection: null, dropped: result.guidance });
   }
 
+  // Which Orca pane is in which workspace, from Orca's own `agent.status.changed` events (#17): the plugin API's agent list carries no pane key, and a hub peer's `orcaPaneKey`
+  // (contract v2) is that key. Memory only, the newest MAX_PANES panes; a pane no event has named yet is simply not marked.
+  const panes = new Map();
+  function notePane(payload) {
+    if (!payload || typeof payload !== "object" || typeof payload.paneKey !== "string" || payload.paneKey.length > 2048) return;
+    // Only `workspaceListId` (host API 1.7) is the id `workspace.list` uses; the raw `workspaceId` can differ, so an event without it marks nothing.
+    const id = typeof payload.workspaceListId === "string" ? payload.workspaceListId : null;
+    panes.delete(payload.paneKey);
+    if (id === null) return;
+    panes.set(payload.paneKey, id);
+    if (panes.size > MAX_PANES) panes.delete(panes.keys().next().value);
+  }
+
   /**
    * A palette command: the same open or status read as the panel's buttons, on the remembered selection, answered as one sentence for Orca to show. A one-time dashboard link holds a
    * ticket and needs the panel's click to open, so it is never returned here.
@@ -306,7 +320,7 @@ export function createCompanion(ports) {
   }
   const sentence = refusal => refusal.guidance + (refusal.command ? " Command: " + refusal.command : "");
 
-  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand,
+  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand, notePane,
     handlers: { "workspaces.list": list, "workspace.bind": bind, "entry.open": open, "status.read": readStatus, "projects.read": readProjects, "selection.remember": remember, "selection.recall": recall } };
 }
 
@@ -353,6 +367,8 @@ export default async function activate(orca) {
   });
   const disposables = HANDLERS.map(name => orca.panels.handle(name, input => companion.handlers[name](input)));
   for (const id of Object.keys(COMMANDS)) disposables.push(orca.commands.register(id, () => companion.runCommand(id)));
+  // #17: Orca's agent status events say which pane is in which workspace, for the status view's "Orca agent here" marker. An Orca without them never calls this.
+  if (orca.events?.on) disposables.push(orca.events.on("agent.status.changed", payload => companion.notePane(payload)));
   void REFUSALS; void CLI_LIMITS;
   return { dispose() { for (const d of disposables) d?.dispose?.(); } };
 }

@@ -2,19 +2,25 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The contract copy (contract/companion-cli-v1.json, source in contract/SOURCE.md) is all this companion may assume about ahub's CLI (agent-hub#1387).
+// The contract copy (contract/companion-cli-v2.json, source in contract/SOURCE.md) is all this companion may assume about ahub's CLI (agent-hub#1387, v2 from agent-hub#1811).
 // These tests hold the companion's own code to it: its shellQuote against the vectors, and every command, stderr prefix and status field its reader touches against the listed ones.
 // @ts-ignore TS7016: untyped plain JavaScript by design
 const companion: any = await import("../src/companion.mjs");
 const ROOT = join(import.meta.dir, "..");
-const contract = JSON.parse(readFileSync(join(ROOT, "contract/companion-cli-v1.json"), "utf8"));
+const contract = JSON.parse(readFileSync(join(ROOT, "contract/companion-cli-v2.json"), "utf8"));
+const v1 = JSON.parse(readFileSync(join(ROOT, "contract/companion-cli-v1.json"), "utf8"));
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
 
 test("the contract copy is the version this companion was written against", () => {
   expect(contract.contract).toBe("companion-cli");
-  expect(contract.version).toBe(1);
+  expect(contract.version).toBe(2);
   expect(readFileSync(join(ROOT, "contract/SOURCE.md"), "utf8")).toMatch(/ahub version: \d+\.\d+\.\d+/);
+  // v1 stays supported (#17): everything v1 lists is still listed, so a v1 hub answers every v1 read the same way, and the v2 additions are reached only behind a version check
+  expect(v1.version).toBe(1);
+  for (const c of v1.commands) expect(contract.commands, JSON.stringify(c)).toContainEqual(c);
+  for (const path of Object.keys(v1.status)) expect(contract.status[path], path).toEqual(v1.status[path]);
+  expect(contract.noHub).toEqual(v1.noHub);
 });
 
 test("shellQuote gives every golden vector of the contract", () => {
@@ -54,7 +60,7 @@ test("every status field the reader touches is a listed path, with a type that a
   for (const m of status.matchAll(/\braw\.(\w+)/g)) touched.add(m[1]!);
   for (const m of status.matchAll(/\brow\.(\w+)/g)) touched.add(`peers.<id>.${m[1]}`);
   // a guard against the scan finding nothing: these are the paths the reader is known to use today
-  expect([...touched].sort()).toEqual(["peers", "peers.<id>.attached", "peers.<id>.queued", "peers.<id>.state", "tasks", "version"]);
+  expect([...touched].sort()).toEqual(["peers", "peers.<id>.attached", "peers.<id>.orcaPaneKey", "peers.<id>.queued", "peers.<id>.state", "tasks", "version"]);
   for (const path of touched) expect(contract.status[path], `${path} is not a listed status path`).toBeDefined();
   // the closed sets the reader recognises are exactly the contract's (it adds only `unknown` for a value outside them)
   // @ts-ignore TS7016: untyped plain JavaScript by design
@@ -83,3 +89,4 @@ test("the reader does not touch needs or any other path the contract lists but t
   // the worker hands parsed output to a reader and touches none of it itself
   expect(code(read("src/worker.mjs")) + code(read("src/companion.mjs"))).not.toMatch(/\bparsed\.|\blist\.[a-z]/);
 });
+

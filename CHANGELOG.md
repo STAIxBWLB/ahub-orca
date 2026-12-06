@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Status view (#17): peers that run in one of the selected workspace's Orca panes are marked "Orca agent here", matched by the pane key in Orca's agent status events against the hub's `orcaPaneKey`; the key never reaches the panel. Adds the `agent.status.changed` event and the `agent:read` capability, so updating asks for approval again.
+- Contract: the companion now reads companion CLI contract v2 (copied from agent-hub v0.53.0); a hub on v1 keeps working, without the marker.
+
 ## 0.1.2
 
 New in 0.1.2: the panel fits more workspaces on screen, and the action buttons stay in view after you select one, however long the list is.

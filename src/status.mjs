@@ -13,6 +13,7 @@ const MAX_PEERS = 64, MAX_TASK_STATES = 32;
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 const TASK_STATE = /^[a-z_]{1,32}$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]{1,32})?$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 const count = n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 1e9;
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -36,7 +37,7 @@ export function classifyStatusRun(result, stderrSaysNoHub) {
  * free-text field (a peer's `doing`, a notice, a title, a path), is never looked at. A field that is absent or of the wrong type is reported as missing, so the state is `partial`: the
  * panel shows what it has and names what it lacks, rather than inventing a zero.
  */
-export function projectStatus(raw, fetchedAt, now) {
+export function projectStatus(raw, fetchedAt, now, paneHere) {
   if (!isObject(raw)) return refuse("unrecognized_output");
   const missing = [];
   const version = typeof raw.version === "string" && VERSION.test(raw.version) ? raw.version : (missing.push("version"), null);
@@ -53,7 +54,9 @@ export function projectStatus(raw, fetchedAt, now) {
     for (const [id, row] of ok ? Object.entries(raw.peers) : []) {
       if (!ID.test(id) || !isObject(row)) { ok = false; break; }
       const state = typeof row.state === "string" && PEER_STATES.includes(row.state) ? row.state : "unknown";
-      rows.push({ id, state, queued: count(row.queued) ? row.queued : null, attached: row.attached === false ? false : true });
+      // Contract v2 (#17): a peer Orca started carries its pane key. The key itself never leaves; only whether Orca reported that pane in the selected workspace does.
+      const pane = typeof row.orcaPaneKey === "string" && row.orcaPaneKey.length <= 2048 && !CONTROL.test(row.orcaPaneKey) ? row.orcaPaneKey : null;
+      rows.push({ id, state, queued: count(row.queued) ? row.queued : null, attached: row.attached === false ? false : true, ...(pane === null ? {} : { orcaPane: paneHere?.(pane) === true }) });
     }
     if (ok) peers = rows.sort((a, b) => a.id.localeCompare(b.id));
   }

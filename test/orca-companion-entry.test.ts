@@ -332,10 +332,11 @@ test("the real child-process port: fixed argv, no shell, the folder as cwd only,
 test("the manifest asks for exactly the host methods the worker uses and nothing broader", () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dir, "../orca-plugin.json"), "utf8"));
   expect(manifest.manifestVersion).toBe(2); expect(manifest.execution).toBe("trusted-worker"); expect(manifest.pluginApi).toBe(1);
-  // storage:own is #5 D1, the remembered selection; everything else is as in O1
-  expect(manifest.capabilities.map((c: { kind: string }) => c.kind).sort()).toEqual(["settings:own", "storage:own", "terminal:send", "workspace:read", "workspace:write"]);
-  for (const forbidden of ["agent:launch", "agent:read", "terminal:read", "secrets:own", "notifications:show", "appearance:write"]) expect(manifest.capabilities.map((c: { kind: string }) => c.kind)).not.toContain(forbidden);
-  expect(manifest.contributes.hooks).toBeUndefined(); expect(manifest.contributes.events).toBeUndefined();
+  // storage:own is #5 D1, the remembered selection; agent:read is #17's agent.status.changed, for the peer markers; everything else is as in O1
+  expect(manifest.capabilities.map((c: { kind: string }) => c.kind).sort()).toEqual(["agent:read", "settings:own", "storage:own", "terminal:send", "workspace:read", "workspace:write"]);
+  for (const forbidden of ["agent:launch", "terminal:read", "secrets:own", "notifications:show", "appearance:write"]) expect(manifest.capabilities.map((c: { kind: string }) => c.kind)).not.toContain(forbidden);
+  // #17: one event and no hook; nothing else is heard
+  expect(manifest.contributes.hooks).toBeUndefined(); expect(manifest.contributes.events).toEqual([{ on: "agent.status.changed" }]);
   // the palette commands are exactly the worker's, each only where a workspace is active, and one shortcut for Open console
   expect(manifest.contributes.commands.map((c: { id: string; when: string }) => [c.id, c.when])).toEqual(Object.keys(worker.COMMANDS).map(id => [id, "workspace"]));
   expect(manifest.contributes.keybindings).toEqual([{ command: "open-console", key: "Mod+Alt+Shift+H", when: "workspace" }]);

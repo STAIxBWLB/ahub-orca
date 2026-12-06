@@ -49,7 +49,7 @@ contents, one-time links or task text in this file: ids and counts only.
 
 | # | Step | Record |
 | --- | --- | --- |
-| 1 | `orca plugin validate .` and `orca plugin inspect .` | exit codes; the access shown matches README "Capabilities asked for" (yes / no) |
+| 1 | `orca plugin validate .` and `orca plugin inspect .` | exit codes; the access shown matches README "Capabilities asked for" (yes / no); `agent:read` and the `agent.status.changed` event are listed (yes / no; the pinned CLI's output is in [receipts/2026-12-06-17-markers-inspect.md](receipts/2026-12-06-17-markers-inspect.md)) |
 | 2 | `orca plugin dev load .`, then `--approve <fingerprint>` | approval needed (yes / no); loaded (yes / no) |
 | 3 | Leave both host settings at their defaults ("Other host ids that mean this Mac" empty, "Treat a missing host id as this Mac" off), and use a workspace whose host id is `local` (`orca host list --json` names this machine `local`). If the only local workspace has no host id (a project-group folder can be like that), turn on "Treat a missing host id as this Mac" and say so here | the host id of the workspace used is `local` or null (state which; record no other value) |
 | 4 | Open the agent-hub panel | the workspace is listed and selectable (yes / no); a refusal sentence if not. A `local` workspace must be selectable with both settings at their defaults (#12) |
@@ -60,6 +60,7 @@ contents, one-time links or task text in this file: ids and counts only.
 | 8a | Click **Show status** for the selected workspace (hub running) | the panel shows the version, task counts and peer states for the same project you selected (yes / no); no title, path or task text appears (yes / no) |
 | 8b | Stop the hub yourself (`ahub down` or equivalent) and click **Show status** again | the panel says offline and names `ahub up` (yes / no); nothing was started (yes / no) |
 | 8c | Leave a reading on screen for over a minute without clicking | it is labelled stale and nothing re-read it (yes / no) |
+| 8d | With agent-hub 0.53.0 or newer, start an agent in that workspace with `ahub claude` in an Orca terminal, let it change state once, then click **Show status** | that peer is marked **Orca agent here** (yes / no); a peer started outside Orca is not (yes / no) |
 | 9 | Before disabling: note running agents, worktrees and open terminals (counts only) | agents ___; worktrees ___; terminals ___ |
 | 10 | `orca plugin disable local.agent-hub-companion` | disabled (yes / no) |
 | 11 | After disabling: same counts as step 9 | agents ___; worktrees ___; terminals ___; unchanged (yes / no) |
