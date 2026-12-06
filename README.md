@@ -149,7 +149,8 @@ five; `agent:read` and the hook come with joining):
   with the panes Orca reported in the selected workspace and never leaves the worker.
 - **Joining is narrow.** The hook runs nothing for a workspace you did not turn it on for, for a workspace on
   another host, for one that changed since, or for an agent other than Claude and Codex. It passes only what
-  `ahub launch-line` printed, checked against the contract's shape, and never picks a peer, role or account.
+  `ahub launch-line` printed, checked against the contract's shape, and never picks a peer, role or account. One
+  exception: when "ahub executable" is set, a bare `ahub` at the start of the printed command becomes that path.
 - **Project badges read two fields.** When the list shows a workspace this Mac can open, the worker runs
   `ahub projects --json` once and reads only each project's folder and hub state; only the matched
   workspaces, as Orca listed them, and their states reach the panel, which badges a row only if it is still
@@ -233,7 +234,8 @@ checked against fixtures only.
   workspace events redraw only Orca's list.
 - **Joining is untested in a real Orca.** The hook finds the workspace by the id Orca gives the launch, which
   for a local workspace is the id Orca's workspace list uses (Orca host API 1.7); this is checked against
-  fixtures only until the native receipt is run. Orca gives a hook 2 seconds, so `ahub launch-line` gets 1.5.
+  fixtures only until the native receipt is run. Orca gives a hook 2 seconds; the plugin keeps within 1.8 of them
+  from the hook's start, and `ahub launch-line` gets at most 1.5 of what is left.
 - **Orca agent markers need an event.** A pane is known once its agent has reported a status change to Orca
   since the plugin started; until then its peer is not marked.
 - **The focused hint is a guess.** Orca's focus event names a workspace by display name and branch, not by

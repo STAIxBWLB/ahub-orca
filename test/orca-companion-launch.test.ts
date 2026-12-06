@@ -24,14 +24,14 @@ class StoreHost {
 }
 const STATUS = (version: string, peers: Record<string, unknown> = {}) => ({ stdout: JSON.stringify({ version, projectId: "p", cwd: "/x", tasks: {}, peers, needs: { act: 0, watch: 0, state: "idle" } }), exitCode: 0 });
 const LINE = { command: "ahub claude", env: { AGENTHUB_PROJECT_DIR: "/p", AGENTHUB_STATE_DIR: "/p/.agenthub", AGENTHUB_PEER_ID: "claude" } };
-function setup(ahub: OrcaCompanionFixtureCliResponse[] = [], hostId = "local") {
+function setup(ahub: OrcaCompanionFixtureCliResponse[] = [], hostId = "local", extra: { settings?: Record<string, unknown>; now?: () => number } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "ahub-orca-launch-"))); dirs.push(base);
   const a = join(base, "a b"), b = join(base, "b"); mkdirSync(a); mkdirSync(b);
   const fake = new FakeOrcaCompanionHost({ offeredMethods: ["workspace.list"], surface: "worker", capabilities: ["workspace:read"],
     workspaces: [{ id: "ws-a", kind: "worktree", name: "a", path: a, branch: "main", hostId }, { id: "ws-b", kind: "folder", name: "b", path: b, branch: null, hostId }] });
   const host = new StoreHost(fake), cli = new FakeOrcaCompanionCli({ hostId, scripted: ahub }), logs: string[] = [];
   const port = async (call: any) => { const r = await cli.run(call); return { ...r, stderr: "", stderrSaysNoHub: r.stderr.startsWith("ahub: no hub running for ") }; };
-  const instance = worker.createCompanion({ host, readSettings: async () => ({ localHostIds: "local" }), spawnCli: port, log: (l: string) => logs.push(l) });
+  const instance = worker.createCompanion({ host, readSettings: async () => extra.settings ?? { localHostIds: "local" }, spawnCli: port, log: (l: string) => logs.push(l), now: extra.now });
   const event = (over: Record<string, unknown> = {}) => ({ agent: "claude", workspaceId: "ws-a", workspaceKind: "worktree", command: "claude", env: { KEEP: "1" }, ...over });
   return { a, b, host, cli, logs, instance, event, snapshot: { id: "ws-a", hostId, root: a, kind: "worktree" } };
 }
@@ -139,4 +139,43 @@ test("AC5: a peer Orca started is marked by its pane key in the selected workspa
     { id: "kimi", state: "idle", queued: 0, attached: true },
   ]);
   expect(JSON.stringify(reading)).not.toMatch(/tab-|leaf-|example\.com/);
+});
+
+test("a configured ahub executable replaces only the bare `ahub` that starts the printed command", async () => {
+  const real = { command: "ahub --project '/p q' claude", env: LINE.env };
+  const s = setup([STATUS("0.53.0"), { stdout: JSON.stringify(real), exitCode: 0 }, { stdout: JSON.stringify({ ...real, command: "/opt/x/ahub --project '/p' claude" }), exitCode: 0 }],
+    "local", { settings: { localHostIds: "local", ahubPath: "/Users/me/my tools/ahub" } });
+  await join_(s);
+  expect((await s.instance.launch(s.event())).command).toBe("'/Users/me/my tools/ahub' --project '/p q' claude");
+  expect(s.cli.calls[1]!.executable).toBe("/Users/me/my tools/ahub");
+  // a command that does not start with a bare `ahub` is passed as printed
+  expect((await s.instance.launch(s.event())).command).toBe("/opt/x/ahub --project '/p' claude");
+  // without the setting the printed command is passed as is
+  const plain = setup([STATUS("0.53.0"), { stdout: JSON.stringify(real), exitCode: 0 }]);
+  await join_(plain);
+  expect((await plain.instance.launch(plain.event())).command).toBe(real.command);
+});
+
+test("a join read asked while a write is pending answers what the write left", async () => {
+  const s = setup([STATUS("0.53.0")]);
+  const writing = s.instance.handlers["join.set"]({ snapshot: s.snapshot, on: true });
+  const reading = s.instance.handlers["join.get"]({ snapshot: s.snapshot });
+  expect(await writing).toEqual({ ok: true, on: true });
+  expect(await reading).toEqual({ ok: true, on: true });
+});
+
+test("the run is bounded from the hook's start: what the reads used is taken off, and too little left runs nothing and leaves a notice", async () => {
+  let clock = 0, step = 0;
+  const s = setup([STATUS("0.53.0"), { stdout: JSON.stringify(LINE), exitCode: 0 }], "local", { now: () => clock + step });
+  await join_(s);
+  clock = 10_000; step = 0;
+  const call = s.host.call.bind(s.host);
+  s.host.call = async (method: string, params?: any) => { if (method === "workspace.list") step = 600; return call(method, params); };
+  expect(await s.instance.launch(s.event())).toMatchObject({ command: "ahub claude" });
+  expect(s.cli.calls[1]!.timeoutMs).toBe(1_200);
+  s.host.call = async (method: string, params?: any) => { if (method === "workspace.list") step = 1_600; return call(method, params); };
+  step = 0;
+  expect(await s.instance.launch(s.event())).toBeUndefined();
+  expect(s.cli.calls).toHaveLength(2);
+  expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).notice).toContain("did not answer in time");
 });

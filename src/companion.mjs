@@ -187,8 +187,10 @@ export async function runCli(port, entry) {
 export const LAUNCH_KINDS = Object.freeze(["claude", "codex"]);
 /** The first ahub release whose CLI contract (v2) has `launch-line`. */
 export const LAUNCH_LINE_SINCE = "0.53.0";
-// Orca waits 2 s for all of a hook's work, then carries on as if it passed; the run gets most of that, the inventory read and the settings the rest.
+// Orca waits 2 s for all of a hook's work, then carries on as if it passed. The whole hook keeps inside HOOK_BUDGET_MS from its start, so a run that is too slow still ends here first
+// and leaves its notice; the run gets at most LAUNCH_LIMITS.timeoutMs of what is left, and none at all when less than MIN_RUN_MS is left.
 export const LAUNCH_LIMITS = Object.freeze({ timeoutMs: 1_500, maxOutputBytes: 16 * 1024 });
+export const HOOK_BUDGET_MS = 1_800, MIN_RUN_MS = 250;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const MAX_ENV = 64;
 
@@ -207,4 +209,12 @@ export function readLaunchLine(stdout) {
   if (entries.length > MAX_ENV || !entries.every(([name, value]) => ENV_NAME.test(name) && typeof value === "string" && value.length <= 4096 && !CONTROL.test(value))) return undefined;
   if (![env.AGENTHUB_PROJECT_DIR, env.AGENTHUB_STATE_DIR].every(dir => typeof dir === "string" && dir.startsWith("/"))) return undefined;
   return { command, env: Object.fromEntries(entries) };
+}
+
+/**
+ * The command as the terminal will run it. `ahub launch-line` names itself as a bare `ahub`; when the person set "ahub executable", Orca's environment may not find a bare `ahub`, so that
+ * first word, and only a bare first word, becomes the configured path, quoted. Nothing else in the command is touched.
+ */
+export function withAhubPath(command, ahubPath) {
+  return ahubPath && command.startsWith("ahub ") ? shellQuote(ahubPath) + command.slice(4) : command;
 }

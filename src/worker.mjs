@@ -2,7 +2,7 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus, versionAtLeast } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, LAUNCH_KINDS, LAUNCH_LIMITS, LAUNCH_LINE_SINCE, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, HOOK_BUDGET_MS, LAUNCH_KINDS, LAUNCH_LIMITS, LAUNCH_LINE_SINCE, MIN_RUN_MS, withAhubPath, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
 
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall", "join.get", "join.set"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
@@ -307,7 +307,9 @@ export function createCompanion(ports) {
   const bindingKey = b => JSON.stringify([b.id, b.hostId, b.root, b.kind]);
 
   /** The stored setting of one binding and its pending notice. `shown`, the number of a notice the panel has shown, clears that notice and nothing newer. */
-  async function joinGet(input) {
+  // Reads wait behind a write already asked for (the same queue as join.set), so a panel that reselects a workspace while its write is pending reads what the write left.
+  const joinGet = input => serial(() => joinGetNow(input));
+  async function joinGetNow(input) {
     const value = exact(input, ["snapshot"]) ?? exact(input, ["snapshot", "shown"]);
     const snapshot = value && readSnapshot(value.snapshot);
     if (!snapshot || "shown" in value && !Number.isSafeInteger(value.shown)) return done("join.get", refuse("bad_request"));
@@ -342,6 +344,7 @@ export function createCompanion(ports) {
    * binding the person opted in. A failed, slow or unreadable answer leaves the launch unchanged and one notice for the panel. It never refuses a launch.
    */
   async function launch(event) {
+    const now = ports.now ?? Date.now, started = now();
     if (!event || typeof event !== "object" || !LAUNCH_KINDS.includes(event.agent) || typeof event.workspaceId !== "string") return undefined;
     const optedIn = await joined.get();
     if (!optedIn?.length) return undefined;
@@ -352,8 +355,10 @@ export function createCompanion(ports) {
     const bound = bindWorkspace(raw, event.workspaceId, ctx);
     if (!bound.ok || !optedIn.some(b => same(b, bound.binding))) return undefined;
     const binding = bound.binding;
+    const left = HOOK_BUDGET_MS - (now() - started);
+    if (left < MIN_RUN_MS) return unchanged(binding, "cli_timeout");
     let result;
-    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["launch-line", event.agent, "--json"], cwd: binding.root, hostId: binding.hostId, ...LAUNCH_LIMITS }); }
+    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["launch-line", event.agent, "--json"], cwd: binding.root, hostId: binding.hostId, ...LAUNCH_LIMITS, timeoutMs: Math.min(LAUNCH_LIMITS.timeoutMs, Math.floor(left)) }); }
     catch (error) { return unchanged(binding, error && typeof error === "object" && error.code === "ENOENT" ? "cli_missing" : "cli_failed"); }
     if (!result || typeof result !== "object") return unchanged(binding, "cli_failed");
     if (result.timedOut === true) return unchanged(binding, "cli_timeout");
@@ -362,7 +367,7 @@ export function createCompanion(ports) {
     const line = readLaunchLine(result.stdout);
     if (!line) return unchanged(binding, "unrecognized_output");
     log("launch.join: ok");
-    return { command: line.command, env: { ...(event.env && typeof event.env === "object" ? event.env : {}), ...line.env } };
+    return { command: withAhubPath(line.command, ctx.settings.ahubPath), env: { ...(event.env && typeof event.env === "object" ? event.env : {}), ...line.env } };
   }
   const unchanged = (binding, code) => { notices.set(bindingKey(binding), { code, seq: ++noticeSeq }); log("launch.join: " + code); return undefined; };
 
