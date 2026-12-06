@@ -1,10 +1,10 @@
 // agent-hub companion for Orca: the trusted worker (#1198 O1). `createCompanion` holds every decision and takes its ports as arguments, so the tests run it against the O0 fixtures; the
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
-import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
+import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus, versionAtLeast } from "./status.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, LAUNCH_KINDS, LAUNCH_LIMITS, LAUNCH_LINE_SINCE, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
 
-const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
+const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall", "join.get", "join.set"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
 export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboard": "dashboard", "show-status": "status" });
 // ponytail: `ahub projects --json` prints every registered project with a nested status (about 16 KB each when running), so it gets its own cap; raise it, or ask ahub for a lean form, if 4 MB is ever reached.
@@ -17,6 +17,19 @@ export const TERMINAL_SENTENCES = Object.freeze({
   terminal_focused: "The console terminal this panel opened earlier is still open; it is now shown.",
   terminal_open: "The console terminal this panel opened earlier is still open in the workspace. Select its tab to see it.",
 });
+/** The one notice a launch that was left unchanged leaves for the panel (#17 AC3), by closed cause. */
+export const JOIN_NOTICES = Object.freeze({
+  cli_missing: "An agent started here was not joined to agent-hub: the ahub command was not found. It started as usual.",
+  cli_failed: "An agent started here was not joined to agent-hub: `ahub launch-line` did not succeed (is the hub running? `ahub up`). It started as usual.",
+  cli_timeout: "An agent started here was not joined to agent-hub: `ahub launch-line` did not answer in time. It started as usual.",
+  unrecognized_output: "An agent started here was not joined to agent-hub: `ahub launch-line` answered in a form this companion does not recognize. It started as usual.",
+});
+/** Why turning joining on was refused, beyond the shared refusals. */
+export const JOIN_SENTENCES = Object.freeze({
+  needs_v2: "This project's agent-hub is older than " + LAUNCH_LINE_SINCE + ", which is the first that can join an agent started from Orca. Upgrade it yourself with `ahub upgrade`; nothing was changed.",
+  offline: "No agent-hub is running for this project, so joining was not turned on. Start it yourself with `ahub up`, then try again.",
+});
+const MAX_JOINED = 64, MAX_PANES = 1024;
 
 /** Strict input: exactly these keys, each a plain own data property. A panel is the plugin's own code, but a request is still untrusted until read. */
 function exact(value, keys) {
@@ -201,7 +214,7 @@ export function createCompanion(ports) {
     try { parsed = JSON.parse(result.stdout); } catch { return done("status.read", refuse("unrecognized_output")); }
     // `ahub status --json` prints the status object itself.
     const fetchedAt = Date.now();
-    const reading = projectStatus(parsed, fetchedAt, fetchedAt);
+    const reading = projectStatus(parsed, fetchedAt, fetchedAt, key => panes.get(key) === verified.binding.id);
     return done("status.read", reading.ok ? { ...reading, fetchedAt } : reading);
   }
   const fixedReading = () => ({ version: null, tasks: null, peers: null, missing: [], ageMs: 0, fetchedAt: Date.now() });
@@ -280,6 +293,83 @@ export function createCompanion(ports) {
     return done("selection.recall", result.ok || !STALE.has(result.refusal) ? result : { ok: true, selection: null, dropped: result.guidance });
   }
 
+  // Joining (#17): the workspaces where the person turned on "join agents started here", as bindings in one key of the plugin's own store, off for every workspace until then. Each entry is
+  // written only after the binding verifies and the hub answers with a version that has `launch-line`, and an entry is used only while the same binding still verifies.
+  const JOIN_KEY = "join";
+  const joined = {
+    async get() { if (!ports.host.has("storage.get")) return []; try { const got = await ports.host.call("storage.get", { key: JOIN_KEY }); return Array.isArray(got?.value) ? got.value.map(readSnapshot).filter(Boolean).slice(0, MAX_JOINED) : []; } catch { return []; } },
+    async set(value) { if (!ports.host.has("storage.set")) return false; try { await ports.host.call("storage.set", { key: JOIN_KEY, value }); return true; } catch { return false; } },
+  };
+  // The last launch this worker left unchanged for a reason the person can act on, by binding. Memory only; read once by the panel, then gone.
+  const notices = new Map();
+  const bindingKey = b => JSON.stringify([b.id, b.hostId, b.root, b.kind]);
+
+  async function joinGet(input) {
+    const value = exact(input, ["snapshot"]);
+    const snapshot = value && readSnapshot(value.snapshot);
+    if (!snapshot) return done("join.get", refuse("bad_request"));
+    const key = bindingKey(snapshot), notice = notices.get(key);
+    notices.delete(key);
+    return done("join.get", { ok: true, on: (await joined.get()).some(b => same(b, snapshot)), ...(notice ? { notice: JOIN_NOTICES[notice] } : {}) });
+  }
+  const joinSet = input => serial(() => joinSetNow(input));
+  async function joinSetNow(input) {
+    const value = exact(input, ["snapshot", "on"]);
+    if (!value || typeof value.on !== "boolean" || !readSnapshot(value.snapshot)) return done("join.set", refuse("bad_request"));
+    const rest = (await joined.get()).filter(b => !same(b, value.snapshot));
+    // Turning it off needs nothing but the store: the person can always stop a rewrite, even of a workspace that is gone.
+    if (!value.on) return done("join.set", await joined.set(rest) ? { ok: true, on: false } : refuse("not_offered"));
+    // Turning it on: the same binding checks as an open, then this project's own hub must say it has `launch-line`.
+    const reading = await readStatus({ snapshot: value.snapshot });
+    if (!reading.ok) return done("join.set", reading);
+    if (reading.state === "offline") return done("join.set", { ok: false, refusal: "offline", guidance: JOIN_SENTENCES.offline });
+    if (!versionAtLeast(reading.version, LAUNCH_LINE_SINCE)) return done("join.set", { ok: false, refusal: "needs_v2", guidance: JOIN_SENTENCES.needs_v2 });
+    if (rest.length >= MAX_JOINED) return done("join.set", refuse("bad_request"));
+    return done("join.set", await joined.set([...rest, readSnapshot(value.snapshot)]) ? { ok: true, on: true } : refuse("not_offered"));
+  }
+
+  /**
+   * Orca's `agent.launch.before` (#17): the command and environment `ahub launch-line` prints for a Claude or Codex launch in a workspace the person opted in, or undefined to leave the
+   * launch exactly as it was. Nothing is run unless the workspace is opted in, its row in a complete inventory binds on this Mac (a remote or unknown host never does) and is the same
+   * binding the person opted in. A failed, slow or unreadable answer leaves the launch unchanged and one notice for the panel. It never refuses a launch.
+   */
+  async function launch(event) {
+    if (!event || typeof event !== "object" || !LAUNCH_KINDS.includes(event.agent) || typeof event.workspaceId !== "string") return undefined;
+    const optedIn = await joined.get();
+    if (!optedIn.length) return undefined;
+    const ctx = await context();
+    if (ctx.settings.ahubInvalid) return undefined;
+    const raw = await inventory();
+    if (raw === undefined) return undefined;
+    const bound = bindWorkspace(raw, event.workspaceId, ctx);
+    if (!bound.ok || !optedIn.some(b => same(b, bound.binding))) return undefined;
+    const binding = bound.binding;
+    let result;
+    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["launch-line", event.agent, "--json"], cwd: binding.root, hostId: binding.hostId, ...LAUNCH_LIMITS }); }
+    catch (error) { return unchanged(binding, error && typeof error === "object" && error.code === "ENOENT" ? "cli_missing" : "cli_failed"); }
+    if (!result || typeof result !== "object") return unchanged(binding, "cli_failed");
+    if (result.timedOut === true) return unchanged(binding, "cli_timeout");
+    if (result.truncated === true) return unchanged(binding, "unrecognized_output");
+    if (result.exitCode !== 0) return unchanged(binding, "cli_failed");
+    const line = readLaunchLine(result.stdout);
+    if (!line) return unchanged(binding, "unrecognized_output");
+    log("launch.join: ok");
+    return { command: line.command, env: { ...(event.env && typeof event.env === "object" ? event.env : {}), ...line.env } };
+  }
+  const unchanged = (binding, code) => { notices.set(bindingKey(binding), code); log("launch.join: " + code); return undefined; };
+
+  // Which Orca pane is in which workspace, from Orca's own `agent.status.changed` events: Orca's agent list carries no pane key, and a hub peer's `orcaPaneKey` is that key. Memory only,
+  // the newest MAX_PANES panes; a pane no event has named yet is simply not marked.
+  const panes = new Map();
+  function notePane(payload) {
+    if (!payload || typeof payload !== "object" || typeof payload.paneKey !== "string" || payload.paneKey.length > 2048) return;
+    const id = typeof payload.workspaceListId === "string" ? payload.workspaceListId : typeof payload.workspaceId === "string" ? payload.workspaceId : null;
+    panes.delete(payload.paneKey);
+    if (id === null) return;
+    panes.set(payload.paneKey, id);
+    if (panes.size > MAX_PANES) panes.delete(panes.keys().next().value);
+  }
+
   /**
    * A palette command: the same open or status read as the panel's buttons, on the remembered selection, answered as one sentence for Orca to show. A one-time dashboard link holds a
    * ticket and needs the panel's click to open, so it is never returned here.
@@ -306,8 +396,9 @@ export function createCompanion(ports) {
   }
   const sentence = refusal => refusal.guidance + (refusal.command ? " Command: " + refusal.command : "");
 
-  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand,
-    handlers: { "workspaces.list": list, "workspace.bind": bind, "entry.open": open, "status.read": readStatus, "projects.read": readProjects, "selection.remember": remember, "selection.recall": recall } };
+  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand, launch, notePane,
+    handlers: { "workspaces.list": list, "workspace.bind": bind, "entry.open": open, "status.read": readStatus, "projects.read": readProjects, "selection.remember": remember, "selection.recall": recall,
+      "join.get": joinGet, "join.set": joinSet } };
 }
 
 /**
@@ -353,6 +444,9 @@ export default async function activate(orca) {
   });
   const disposables = HANDLERS.map(name => orca.panels.handle(name, input => companion.handlers[name](input)));
   for (const id of Object.keys(COMMANDS)) disposables.push(orca.commands.register(id, () => companion.runCommand(id)));
+  // #17: an Orca without plugin hooks or events simply never calls these; returning nothing passes the launch on as it was.
+  if (orca.hooks?.on) disposables.push(orca.hooks.on("agent.launch.before", async (event, next) => { const change = await companion.launch(event); return change ? next({ ...event, ...change }) : undefined; }));
+  if (orca.events?.on) disposables.push(orca.events.on("agent.status.changed", payload => companion.notePane(payload)));
   void REFUSALS; void CLI_LIMITS;
   return { dispose() { for (const d of disposables) d?.dispose?.(); } };
 }

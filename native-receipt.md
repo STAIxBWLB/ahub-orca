@@ -66,6 +66,11 @@ contents, one-time links or task text in this file: ids and counts only.
 | 12 | With the plugin disabled, run `ahub console` and `ahub ui` yourself in a terminal in that workspace, and use Orca normally | both worked (yes / no); Orca unaffected (yes / no) |
 | 13 | `orca plugin dev unload .` (or uninstall) | removed (yes / no); `orca plugin list` no longer shows it (yes / no) |
 | 14 | `orca plugin logs local.agent-hub-companion` before removal | the log holds only lines like `entry.open: ok` and no path, name, link or output (yes / no) |
+| 15 | Joining (#17), before step 10, with the project's hub running on agent-hub 0.53.0 or newer: start a Claude agent in the workspace from Orca's own new-agent action, with joining off | started unchanged (yes / no); `ahub status` lists no new peer for it (yes / no) |
+| 16 | Turn on **Join Claude and Codex started here** for the selected workspace, then start a Claude agent from Orca again | the box stayed on (yes / no); `ahub status` lists the session as a peer (yes / no); **Show status** marks it **Orca agent here** (yes / no) |
+| 17 | Stop the hub yourself (`ahub down`), start a Claude agent from Orca, then select the workspace again in the panel | the agent started as usual (yes / no); the panel showed one notice that it was not joined (yes / no) |
+| 18 | Start a Claude agent from Orca in a second workspace where joining is off | started unchanged (yes / no) |
+| 19 | Turn joining off, start a Claude agent from Orca | started unchanged (yes / no) |
 
 ## Terminal focus recheck (O4, person-run leg)
 

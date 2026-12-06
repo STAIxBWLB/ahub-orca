@@ -36,7 +36,7 @@ function setup(opts: { platform?: string; hostId?: string | null; settings?: Rec
 test("AC8: the support matrix gives every combination its own verdict, and none is claimed without a receipt", () => {
   const matrix = JSON.parse(readFileSync(join(PLUGIN, "support-matrix.json"), "utf8"));
   const ids = matrix.combinations.map((c: { id: string }) => c.id);
-  expect(ids).toEqual(["macos-local-desktop", "remote-workspace", "windows-desktop", "browser-or-mobile-client", "linux-desktop"]);
+  expect(ids).toEqual(["macos-local-desktop", "macos-local-launch-join", "remote-workspace", "windows-desktop", "browser-or-mobile-client", "linux-desktop"]);
   expect(new Set(ids).size).toBe(ids.length);
   for (const c of matrix.combinations) {
     expect(matrix.verdicts, c.id).toContain(c.verdict);

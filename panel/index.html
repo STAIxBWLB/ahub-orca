@@ -40,6 +40,9 @@
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
+  #joinrow { display: flex; gap: 6px; align-items: baseline; margin-top: 8px; }
+  #joinrow[hidden] { display: none; }
+  #joinrow input { margin: 0; flex: none; }
   #status { margin-top: 8px; min-height: 2.8em; }
   #status.bad { color: var(--orca-destructive, #c0392b); }
   li.row code { margin-right: 6px; }
@@ -83,6 +86,7 @@
   <button id="statusbtn" type="button" disabled>Show status</button>
   <button id="link" type="button" class="primary" hidden>Open the link</button>
 </div>
+<label id="joinrow" hidden><input id="join" type="checkbox" disabled><span>Join Claude and Codex started here to this project's agent-hub</span></label>
 <div id="status" role="status" aria-live="polite"></div>
 <div id="cmdbox" hidden><code id="cmd"></code><button id="copy" type="button">Copy command</button></div>
 <div id="statusbox" aria-live="polite" hidden>
@@ -96,7 +100,7 @@
   <button id="help" type="button">Help</button>
   <button id="troubleshoot" type="button">Troubleshooting</button>
   <button id="issues" type="button">Report an issue</button>
-  <span class="note">agent-hub companion <span id="footver">0.1.2</span>, ahub CLI contract v1</span>
+  <span class="note">agent-hub companion <span id="footver">0.1.2</span>, ahub CLI contract v2</span>
 </footer>
 <script type="module">
 // The panel stores nothing itself (no localStorage). It asks the worker to remember the chosen workspace's binding, which the worker verifies before every write and every use.
@@ -121,6 +125,31 @@ const say = (text, bad = false, command = null) => { status.textContent = text; 
 const ask = (name, input) => orca.plugin.request(name, input, { timeoutMs: 30_000 });
 const setActions = on => { for (const id of ["dashboard", "console", "family", "statusbtn"]) $(id).disabled = !on; };
 const dropLink = () => { pendingLink = null; link.hidden = true; clearTimeout(linkTimer); };
+
+// Joining (#17), per workspace and off until the person turns it on here. The worker checks the hub's version before it turns it on, and a launch it could not join leaves one notice,
+// read when the workspace is selected or the panel is shown again. Reading it runs nothing.
+const join = $("join");
+function dropJoin() { $("joinrow").hidden = true; join.checked = false; join.disabled = true; }
+async function readJoin(forGeneration) {
+  if (!selected) return;
+  let result;
+  try { result = await ask("join.get", { snapshot: Object.freeze({ ...selected }) }); } catch { return; }
+  if (forGeneration !== generation || !result || !result.ok) return;
+  $("joinrow").hidden = false; join.checked = result.on; join.disabled = false;
+  if (result.notice) say(result.notice, true);
+}
+join.addEventListener("change", async () => {
+  if (!selected) return;
+  const on = join.checked, snapshot = Object.freeze({ ...selected }), requestGeneration = ++generation;
+  join.disabled = true; say(on ? "Checking this project's agent-hub..." : "Turning joining off...");
+  try {
+    const result = await ask("join.set", { snapshot, on });
+    if (requestGeneration !== generation) return;
+    if (!result.ok) { join.checked = !on; say(result.guidance, true, result.command); return; }
+    say(on ? "Claude and Codex you start in this workspace from Orca now join this project's agent-hub." : "Agents you start in this workspace from Orca start as usual, without joining.");
+  } catch { if (requestGeneration === generation) { join.checked = !on; say("The companion did not answer. Nothing was changed.", true); } }
+  finally { if (requestGeneration === generation && selected) join.disabled = false; }
+});
 
 // Orca's plugin frames refuse navigator.clipboard; execCommand("copy") works only inside the click that asked for it. If it fails, the text is left selected for Cmd+C.
 function copyText(text, button, fallback) {
@@ -163,6 +192,8 @@ function drawStatus() {
     name.textContent = peer.id + " "; badge(state_, peer.state);
     more.textContent = (peer.attached ? "" : "not attached") + (peer.queued === null ? "" : (peer.attached ? "" : ", ") + peer.queued + " queued");
     li.append(name, state_, more);
+    // #17: a peer whose Orca pane Orca reported in this workspace; the pane key itself never reaches the panel
+    if (peer.orcaPane === true) { const here = document.createElement("span"); here.className = "badge"; here.textContent = "Orca agent here"; li.append(" ", here); }
     peers.append(li);
   }
   if (reading.peers === null) note.textContent = "Peers: unknown (this hub did not report them).";
@@ -188,8 +219,9 @@ function choose(li, row, remember = true) {
   for (const other of rows.children) { other.setAttribute("aria-selected", "false"); other.tabIndex = -1; }
   li.setAttribute("aria-selected", "true"); li.tabIndex = 0;
   selected = { id: row.id, hostId: row.hostId, root: row.root, kind: row.kind };
-  setActions(true); dropLink(); dropStatus();
+  setActions(true); dropLink(); dropStatus(); dropJoin();
   say("Selected. Choose a screen to open, or show its status.");
+  void readJoin(generation);
   // Remembered for the palette commands. A store that is missing or refuses changes nothing here: the selection in this page still works.
   if (remember) ask("selection.remember", { snapshot: Object.freeze({ ...selected }) }).catch(() => {});
 }
@@ -242,7 +274,7 @@ function rowLines(li, row) {
 function renderRows(list) {
   listGeneration++; setup(null);
   rows.replaceChildren(); offrows.replaceChildren();
-  selected = null; setActions(false); dropLink(); dropStatus();
+  selected = null; setActions(false); dropLink(); dropStatus(); dropJoin();
   filter.value = ""; filter.hidden = list.length < FILTER_FROM;
   let first = true, off = 0;
   for (const row of list) {
@@ -311,7 +343,7 @@ filter.addEventListener("input", applyFilter);
 async function refresh(event = null) {
   const requestGeneration = ++generation;
   eventKeep = event ? event.keep : null;
-  selected = null; setActions(false); dropLink(); dropStatus();
+  selected = null; setActions(false); dropLink(); dropStatus(); dropJoin();
   say("Reading Orca's workspaces...");
   try {
     const result = await ask("workspaces.list", undefined);
@@ -384,8 +416,8 @@ for (const [id, url] of Object.entries(PAGES)) $(id).addEventListener("click", a
   try { await orca.shell.openExternal(url); } catch { say("Orca could not open " + url + ". Open it in a browser."); }
 });
 $("statusbtn").addEventListener("click", readStatus);
-window.addEventListener("focus", drawStatus);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) drawStatus(); });
+window.addEventListener("focus", () => { drawStatus(); if (selected && !join.disabled) void readJoin(generation); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { drawStatus(); if (selected && !join.disabled) void readJoin(generation); } });
 $("refresh").addEventListener("click", () => refresh());
 $("dashboard").addEventListener("click", () => open("dashboard"));
 $("console").addEventListener("click", () => open("console"));

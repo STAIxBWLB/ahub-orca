@@ -182,3 +182,29 @@ export async function runCli(port, entry) {
   if (result.exitCode !== 0) return refuse("cli_failed");
   return parseDashboardOutput(result.stdout);
 }
+
+/** The agent kinds `ahub launch-line` answers for (contract v2 `launchLine.kinds`). Orca's launch of any other agent is never touched. */
+export const LAUNCH_KINDS = Object.freeze(["claude", "codex"]);
+/** The first ahub release whose CLI contract (v2) has `launch-line`. */
+export const LAUNCH_LINE_SINCE = "0.53.0";
+// Orca waits 2 s for all of a hook's work, then carries on as if it passed; the run gets most of that, the inventory read and the settings the rest.
+export const LAUNCH_LIMITS = Object.freeze({ timeoutMs: 1_500, maxOutputBytes: 16 * 1024 });
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const MAX_ENV = 64;
+
+/**
+ * Read what `ahub launch-line <kind> --json` printed: `command`, a shell command for the terminal, and `env`, bindings to overlay, with the contract's two absolute folders always present.
+ * Anything outside that shape (a missing or empty command, a control character in it, an env name or value that is not plain, too many bindings) is undefined, and the launch stays as it was.
+ */
+export function readLaunchLine(stdout) {
+  let raw;
+  try { raw = JSON.parse(stdout); } catch { return undefined; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { command, env } = raw;
+  if (!text(command, 8192)) return undefined;
+  if (!env || typeof env !== "object" || Array.isArray(env)) return undefined;
+  const entries = Object.entries(env);
+  if (entries.length > MAX_ENV || !entries.every(([name, value]) => ENV_NAME.test(name) && typeof value === "string" && value.length <= 4096 && !CONTROL.test(value))) return undefined;
+  if (![env.AGENTHUB_PROJECT_DIR, env.AGENTHUB_STATE_DIR].every(dir => typeof dir === "string" && dir.startsWith("/"))) return undefined;
+  return { command, env: Object.fromEntries(entries) };
+}
