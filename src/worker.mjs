@@ -2,7 +2,7 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus, versionAtLeast } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, HOOK_BUDGET_MS, LAUNCH_KINDS, LAUNCH_LIMITS, LAUNCH_LINE_SINCE, MIN_RUN_MS, withAhubPath, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, HOOK_BUDGET_MS, LAUNCH_KINDS, LAUNCH_LIMITS, LAUNCH_LINE_SINCE, MIN_RUN_MS, RECHECK_MS, plainLaunch, withAhubPath, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
 
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall", "join.get", "join.set"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
@@ -19,6 +19,8 @@ export const TERMINAL_SENTENCES = Object.freeze({
 });
 /** The one notice a launch that was left unchanged leaves for the panel (#17 AC3), by closed cause. */
 export const JOIN_NOTICES = Object.freeze({
+  has_options: "An agent started here was not joined to agent-hub: Orca started it with its own options (a model, an effort or a session), which joining would drop. It started as usual.",
+  host_slow: "An agent started here was not joined to agent-hub: Orca did not answer the plugin in time. It started as usual.",
   cli_missing: "An agent started here was not joined to agent-hub: the ahub command was not found. It started as usual.",
   cli_failed: "An agent started here was not joined to agent-hub: `ahub launch-line` did not succeed (is the hub running? `ahub up`). It started as usual.",
   cli_timeout: "An agent started here was not joined to agent-hub: `ahub launch-line` did not answer in time. It started as usual.",
@@ -301,10 +303,9 @@ export function createCompanion(ports) {
     async get() { if (!ports.host.has("storage.get")) return undefined; try { const got = await ports.host.call("storage.get", { key: JOIN_KEY }); return got?.value == null ? [] : Array.isArray(got.value) ? got.value.map(readSnapshot).filter(Boolean).slice(0, MAX_JOINED) : []; } catch { return undefined; } },
     async set(value) { if (!ports.host.has("storage.set")) return false; try { await ports.host.call("storage.set", { key: JOIN_KEY, value }); return true; } catch { return false; } },
   };
-  // The last launch this worker left unchanged for a reason the person can act on, by binding, with a number. Memory only; it stays until the panel says it showed that number.
+  // The last launch this worker left unchanged for a reason the person can act on, by workspace id, with a number. Memory only; it stays until the panel says it showed that number.
   const notices = new Map();
   let noticeSeq = 0;
-  const bindingKey = b => JSON.stringify([b.id, b.hostId, b.root, b.kind]);
 
   /** The stored setting of one binding and its pending notice. `shown`, the number of a notice the panel has shown, clears that notice and nothing newer. */
   // Reads wait behind a write already asked for (the same queue as join.set), so a panel that reselects a workspace while its write is pending reads what the write left.
@@ -313,7 +314,7 @@ export function createCompanion(ports) {
     const value = exact(input, ["snapshot"]) ?? exact(input, ["snapshot", "shown"]);
     const snapshot = value && readSnapshot(value.snapshot);
     if (!snapshot || "shown" in value && !Number.isSafeInteger(value.shown)) return done("join.get", refuse("bad_request"));
-    const key = bindingKey(snapshot);
+    const key = snapshot.id;
     if ("shown" in value && notices.get(key)?.seq === value.shown) notices.delete(key);
     const stored = await joined.get();
     if (stored === undefined) return done("join.get", refuse("not_offered"));
@@ -344,32 +345,46 @@ export function createCompanion(ports) {
    * binding the person opted in. A failed, slow or unreadable answer leaves the launch unchanged and one notice for the panel. It never refuses a launch.
    */
   async function launch(event) {
-    const now = ports.now ?? Date.now, started = now();
+    const now = ports.now ?? Date.now, started = now(), left = () => HOOK_BUDGET_MS - (now() - started);
     if (!event || typeof event !== "object" || !LAUNCH_KINDS.includes(event.agent) || typeof event.workspaceId !== "string") return undefined;
-    const optedIn = await joined.get();
-    if (!optedIn?.length) return undefined;
-    const ctx = await context();
-    if (ctx.settings.ahubInvalid) return undefined;
-    const raw = await inventory();
-    if (raw === undefined) return undefined;
-    const bound = bindWorkspace(raw, event.workspaceId, ctx);
+    const id = event.workspaceId;
+    // Every host read is bounded by the hook's own deadline, so a slow Orca still ends here first and can say why the launch was not joined.
+    const optedIn = await inTime(joined.get(), left());
+    if (optedIn === LATE || !optedIn?.some(b => b.id === id)) return undefined;
+    const current = async () => { const ctx = await context(); if (ctx.settings.ahubInvalid) return { ctx, bound: refuse("invalid_setting") }; const raw = await inventory(); return { ctx, bound: raw === undefined ? refuse("inventory_unavailable") : bindWorkspace(raw, id, ctx) }; };
+    const first = await inTime(current(), left());
+    if (first === LATE) return unchanged(id, "host_slow");
+    const { ctx, bound } = first;
     if (!bound.ok || !optedIn.some(b => same(b, bound.binding))) return undefined;
     const binding = bound.binding;
-    const left = HOOK_BUDGET_MS - (now() - started);
-    if (left < MIN_RUN_MS) return unchanged(binding, "cli_timeout");
+    // `ahub launch-line` gives the plain agent command. A launch Orca gave its own options (a model, an effort, a resume) would lose them, so it is passed on as it is.
+    if (!plainLaunch(event.command, event.agent)) return unchanged(id, "has_options");
+    const runMs = Math.min(LAUNCH_LIMITS.timeoutMs, Math.floor(left() - RECHECK_MS));
+    if (runMs < MIN_RUN_MS) return unchanged(id, "cli_timeout");
     let result;
-    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["launch-line", event.agent, "--json"], cwd: binding.root, hostId: binding.hostId, ...LAUNCH_LIMITS, timeoutMs: Math.min(LAUNCH_LIMITS.timeoutMs, Math.floor(left)) }); }
-    catch (error) { return unchanged(binding, error && typeof error === "object" && error.code === "ENOENT" ? "cli_missing" : "cli_failed"); }
-    if (!result || typeof result !== "object") return unchanged(binding, "cli_failed");
-    if (result.timedOut === true) return unchanged(binding, "cli_timeout");
-    if (result.truncated === true) return unchanged(binding, "unrecognized_output");
-    if (result.exitCode !== 0) return unchanged(binding, "cli_failed");
+    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["launch-line", event.agent, "--json"], cwd: binding.root, hostId: binding.hostId, ...LAUNCH_LIMITS, timeoutMs: runMs }); }
+    catch (error) { return unchanged(id, error && typeof error === "object" && error.code === "ENOENT" ? "cli_missing" : "cli_failed"); }
+    if (!result || typeof result !== "object") return unchanged(id, "cli_failed");
+    if (result.timedOut === true) return unchanged(id, "cli_timeout");
+    if (result.truncated === true) return unchanged(id, "unrecognized_output");
+    if (result.exitCode !== 0) return unchanged(id, "cli_failed");
     const line = readLaunchLine(result.stdout);
-    if (!line) return unchanged(binding, "unrecognized_output");
+    if (!line) return unchanged(id, "unrecognized_output");
+    // The workspace and the opt-in may have changed while ahub answered: both must still be exactly as they were, or the launch is passed on as it is.
+    const again = await inTime(Promise.all([joined.get(), current()]), left());
+    if (again === LATE) return unchanged(id, "host_slow");
+    const [stillOptedIn, now_] = again;
+    if (!stillOptedIn?.some(b => same(b, binding)) || !now_.bound.ok || !same(now_.bound.binding, binding) || now_.ctx.settings.ahubPath !== ctx.settings.ahubPath) return undefined;
     log("launch.join: ok");
     return { command: withAhubPath(line.command, ctx.settings.ahubPath), env: { ...(event.env && typeof event.env === "object" ? event.env : {}), ...line.env } };
   }
-  const unchanged = (binding, code) => { notices.set(bindingKey(binding), { code, seq: ++noticeSeq }); log("launch.join: " + code); return undefined; };
+  const unchanged = (id, code) => { notices.set(id, { code, seq: ++noticeSeq }); log("launch.join: " + code); return undefined; };
+  const LATE = Symbol("late");
+  const inTime = (promise, ms) => {
+    if (!(ms > 0)) return Promise.resolve(LATE);
+    let timer;
+    return Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(LATE), ms); })]).finally(() => clearTimeout(timer));
+  };
 
   // Which Orca pane is in which workspace, from Orca's own `agent.status.changed` events: Orca's agent list carries no pane key, and a hub peer's `orcaPaneKey` is that key. Memory only,
   // the newest MAX_PANES panes; a pane no event has named yet is simply not marked.

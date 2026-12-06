@@ -50,7 +50,7 @@ test("AC2: with joining on, a Claude or Codex launch carries the command and env
   expect(await join_(s)).toEqual({ ok: true, on: true });
   expect(s.host.store.get("join")).toEqual([s.snapshot]);
   expect(await s.instance.launch(s.event())).toEqual({ command: "ahub claude", env: { KEEP: "1", ...LINE.env } });
-  expect(await s.instance.launch(s.event({ agent: "codex" }))).toMatchObject({ command: "ahub codex" });
+  expect(await s.instance.launch(s.event({ agent: "codex", command: "'/usr/local/bin/codex'" }))).toMatchObject({ command: "ahub codex" });
   expect(s.cli.calls.map(c => [c.argv, c.cwd])).toEqual([[["status", "--json"], s.a], [["launch-line", "claude", "--json"], s.a], [["launch-line", "codex", "--json"], s.a]]);
   // Orca waits 2 s for a hook: the run is bounded well inside it
   expect(s.cli.calls[1]!.timeoutMs).toBeLessThan(2000);
@@ -172,10 +172,44 @@ test("the run is bounded from the hook's start: what the reads used is taken off
   const call = s.host.call.bind(s.host);
   s.host.call = async (method: string, params?: any) => { if (method === "workspace.list") step = 600; return call(method, params); };
   expect(await s.instance.launch(s.event())).toMatchObject({ command: "ahub claude" });
-  expect(s.cli.calls[1]!.timeoutMs).toBe(1_200);
+  expect(s.cli.calls[1]!.timeoutMs).toBe(1_050); // 1.8 s budget, 0.6 s used by the reads, 0.15 s kept for the second check
   s.host.call = async (method: string, params?: any) => { if (method === "workspace.list") step = 1_600; return call(method, params); };
   step = 0;
   expect(await s.instance.launch(s.event())).toBeUndefined();
   expect(s.cli.calls).toHaveLength(2);
   expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).notice).toContain("did not answer in time");
+});
+
+test("a launch Orca gave its own options is passed on as it is, with a notice, and runs nothing", async () => {
+  const s = setup([STATUS("0.53.0")]);
+  await join_(s);
+  for (const command of ["claude --model opus", "codex -c model_reasoning_effort=high", "claude --resume abc", "claude; rm -rf ~"]) expect(await s.instance.launch(s.event({ command }))).toBeUndefined();
+  expect(s.cli.calls).toHaveLength(1);
+  expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).notice).toContain("its own options");
+});
+
+test("an opt-out or a workspace change while ahub answers passes the launch on as it is", async () => {
+  const s = setup([STATUS("0.53.0"), { stdout: JSON.stringify(LINE), exitCode: 0 }, { stdout: JSON.stringify(LINE), exitCode: 0 }]);
+  await join_(s);
+  const call = s.host.call.bind(s.host);
+  // the person turns joining off while launch-line runs: the second store read sees it
+  let gets = 0;
+  s.host.call = async (method: string, params?: any) => { if (method === "storage.get" && ++gets === 2) s.host.store.set("join", []); return call(method, params); };
+  expect(await s.instance.launch(s.event())).toBeUndefined();
+  // the workspace's folder changes while launch-line runs: the second inventory read no longer binds the same way
+  s.host.store.set("join", [s.snapshot]); gets = 0; let lists = 0;
+  s.host.call = async (method: string, params?: any) => { const got: any = await call(method, params); return method === "workspace.list" && ++lists === 2 ? { ...got, workspaces: got.workspaces.map((w: any) => w.id === "ws-a" ? { ...w, path: s.b } : w) } : got; };
+  expect(await s.instance.launch(s.event())).toBeUndefined();
+  expect(s.cli.calls).toHaveLength(3);
+});
+
+test("a host read that stalls past the hook's deadline leaves a notice instead of nothing", async () => {
+  const s = setup([STATUS("0.53.0")]);
+  await join_(s);
+  const call = s.host.call.bind(s.host);
+  s.host.call = async (method: string, params?: any) => { if (method === "workspace.list") await new Promise(() => {}); return call(method, params); };
+  const started = Date.now();
+  expect(await s.instance.launch(s.event())).toBeUndefined();
+  expect(Date.now() - started).toBeLessThan(2_000);
+  expect((await s.instance.handlers["join.get"]({ snapshot: s.snapshot })).notice).toContain("did not answer the plugin in time");
 });

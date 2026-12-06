@@ -99,8 +99,9 @@ selected. Turning it on checks the project's hub first (it must be running and b
 changes nothing if it is not. While it is on, a Claude or Codex launch in that workspace runs `ahub launch-line`
 in the workspace folder and starts with what it prints. If that fails, is slow or prints something unexpected,
 the agent starts exactly as it would have, and the panel says so once, the next time you select the workspace or
-come back to the panel. Turning it off needs nothing and takes effect at the next launch. Agents already running,
-and other agent kinds, are never touched.
+come back to the panel. Only a plain launch is joined: one that Orca gave its own options (a model, an effort,
+a session to resume) keeps them and starts as usual, with that notice. Turning it off needs nothing and takes
+effect at the next launch. Agents already running, and other agent kinds, are never touched.
 
 The panel remembers the workspace you chose last and selects it again when you reopen the panel, if Orca
 still lists it with the same id, host, kind and folder. Orca's own workspace events (one created or
@@ -148,7 +149,9 @@ five; `agent:read` and the hook come with joining):
   no task title, peer activity line, notice, account label or path is read. A peer's Orca pane key is compared
   with the panes Orca reported in the selected workspace and never leaves the worker.
 - **Joining is narrow.** The hook runs nothing for a workspace you did not turn it on for, for a workspace on
-  another host, for one that changed since, or for an agent other than Claude and Codex. It passes only what
+  another host, for one that changed since, for a launch with its own options, or for an agent other than
+  Claude and Codex. After `ahub launch-line` answers it checks the workspace and your choice again, and passes
+  the launch on unchanged if either moved. It passes only what
   `ahub launch-line` printed, checked against the contract's shape, and never picks a peer, role or account. One
   exception: when "ahub executable" is set, a bare `ahub` at the start of the printed command becomes that path.
 - **Project badges read two fields.** When the list shows a workspace this Mac can open, the worker runs

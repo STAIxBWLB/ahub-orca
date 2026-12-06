@@ -190,7 +190,16 @@ export const LAUNCH_LINE_SINCE = "0.53.0";
 // Orca waits 2 s for all of a hook's work, then carries on as if it passed. The whole hook keeps inside HOOK_BUDGET_MS from its start, so a run that is too slow still ends here first
 // and leaves its notice; the run gets at most LAUNCH_LIMITS.timeoutMs of what is left, and none at all when less than MIN_RUN_MS is left.
 export const LAUNCH_LIMITS = Object.freeze({ timeoutMs: 1_500, maxOutputBytes: 16 * 1024 });
-export const HOOK_BUDGET_MS = 1_800, MIN_RUN_MS = 250;
+export const HOOK_BUDGET_MS = 1_800, MIN_RUN_MS = 250, RECHECK_MS = 150;
+
+/** Whether Orca's launch command is the agent alone: one word, `claude` or `codex` or a path ending in it, optionally single-quoted. Anything more carries options joining would drop. */
+export function plainLaunch(command, agent) {
+  if (typeof command !== "string") return false;
+  const words = command.trim().split(/\s+/);
+  if (words.length !== 1) return false;
+  const word = /^'[^']*'$/.test(words[0]) ? words[0].slice(1, -1) : words[0];
+  return word === agent || word.endsWith("/" + agent);
+}
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const MAX_ENV = 64;
 
