@@ -28,18 +28,18 @@ screenshots use `--window` (the whole Orca window, panel open). Size the Orca wi
 | `assets/screenshot-list-dark.png` | workspace list, nothing selected | dark |
 | `assets/screenshot-status-light.png` | one row selected, Show status result visible | light |
 | `assets/screenshot-status-dark.png` | one row selected, Show status result visible | dark |
-| `assets/screenshot-refusal-light.png` | a refusal with its Copy command button | light |
-| `assets/screenshot-refusal-dark.png` | a refusal with its Copy command button | dark |
+| `assets/screenshot-refusal-light.png` | an unavailable remote row with its Copy command button | light |
+| `assets/screenshot-refusal-dark.png` | an unavailable remote row with its Copy command button | dark |
 | `assets/cover.png` | cropped or resized from `screenshot-status-light.png` to 1600x1000 (16:10) | light |
 
 ## Setup (once)
 
 1. Use an **isolated Orca profile**, not your everyday one.
 2. Create a **throwaway demo hub project** with neutral names, for example a folder `~/demo/ahub-demo`
-   with `git init` and `ahub init`, and start its hub (`ahub up`). Put in no real task text, peer
+   with `git init` and `ahub init`, and start only its hub daemon (`ahub up --no-agents --no-console`), so no agents or console add activity. Put in no real task text, peer
    names, paths or credentials. Add a second demo workspace for the list to look populated.
-3. For the refusal state, add a workspace that the companion refuses (for example a demo remote host
-   workspace, or a demo folder that is not an agent-hub project). Check its printed command shows only demo paths.
+3. For the refusal state, add a demo workspace on a remote host. The panel lists it under the unavailable
+   rows with its Copy command already shown. Check that command shows only demo paths.
 4. Load the plugin from a checkout, in a terminal you run yourself:
 
    ```sh
@@ -71,7 +71,7 @@ orca plugin shot . --window --theme light --out 'assets/screenshot-status-light.
 orca plugin shot . --window --theme dark --out 'assets/screenshot-status-dark.png' --json
 ```
 
-Refusal with Copy command (select the refused demo workspace, click **Open console**):
+Refusal with Copy command (scroll so the unavailable remote demo row and its Copy command are in view; it cannot be selected and needs no click):
 
 ```sh
 orca plugin shot . --window --theme light --out 'assets/screenshot-refusal-light.png' --json
