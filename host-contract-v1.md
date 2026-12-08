@@ -119,7 +119,8 @@ A truncated list preserves all tracked ids.
   the worker falls back to console creation with a fresh binding check before creating. A focus error
   alone leaves the id tracked.
 
-The worker uses plugin terminal ids from its own create calls. The native focus leg in
+No CLI handle, no `orca terminal switch`, no terminal text. A terminal the person opened is never
+targeted. The native focus leg in
 [native-receipt.md](native-receipt.md) stays **person-run, NOT RUN**.
 
 ## Exact selector and execution contract
