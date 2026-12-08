@@ -223,6 +223,7 @@ checked against fixtures only.
   action counts, what is not proven).
 - [COMPATIBILITY.md](COMPATIBILITY.md): Orca, ahub and contract versions.
 - [RELEASE.md](RELEASE.md): how a version is released.
+- [assets/SCREENSHOTS.md](assets/SCREENSHOTS.md): how the listing cover and screenshots are captured (person-run), with their provenance.
 - [host-contract-v1.md](host-contract-v1.md): the frozen Orca host contract the companion is built on.
 
 ## License
