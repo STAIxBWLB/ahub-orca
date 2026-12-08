@@ -106,12 +106,21 @@ Evidence, read only, nothing loaded or focused:
   method newer than `engines.orca`; `orca plugin validate` on 1.4.290 reports no warning for this plugin.
 - Both capabilities are already granted, so the manifest is unchanged.
 
-Contract for the companion: the terminal id is the one `terminal.create` returned to this worker, kept in
-memory with the exact binding and entry kind; before focusing, the binding is re-verified against a fresh
-inventory and must equal the stored one, and `terminal.list` for that workspace must list the id. Anything
-else creates a console as before (an id missing from a complete list is dropped first). No CLI handle, no
-`orca terminal switch`, no terminal text. A terminal the person opened is never targeted. The native focus
-leg in [native-receipt.md](native-receipt.md) stays **person-run, NOT RUN**.
+The companion tracks the terminal ids returned by `terminal.create` in worker memory, keyed by exact
+binding and entry kind. Before focusing, it rechecks the binding against fresh inventory and selects
+the newest id for that key still listed by `terminal.list`. After a successful binding recheck, a
+complete list drops absent ids across both console kinds and all bindings for that workspace id.
+A truncated list preserves all tracked ids.
+
+- `focused: true` returns `terminal_focused`.
+- `focused: false` returns `terminal_open` without creating a console.
+- A failed binding recheck returns its refusal (for example, `changed`, `remote`, or `missing`) without focusing or creating a terminal.
+- If the host lacks the methods, the list contains no eligible id, or listing or focusing throws,
+  the worker falls back to console creation with a fresh binding check before creating. A focus error
+  alone leaves the id tracked.
+
+The worker uses plugin terminal ids from its own create calls. The native focus leg in
+[native-receipt.md](native-receipt.md) stays **person-run, NOT RUN**.
 
 ## Exact selector and execution contract
 

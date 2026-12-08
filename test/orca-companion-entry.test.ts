@@ -522,3 +522,46 @@ test("#16: a list answered while the workspace moved prunes nothing, so the orig
   expect(await s.instance.open({ kind: "console", snapshot: here })).toEqual({ ok: true, status: "terminal_focused" });
   expect(s.host.focused).toEqual(["t-1"]); expect(s.host.terminals).toHaveLength(1);
 });
+
+test("#19: a complete terminal list prunes both console kinds and left bindings for only that workspace", async () => {
+  const s = setup();
+  s.host.terminalFocus = true;
+  const here = s.snapshot("ws-a", s.root);
+  const there = s.snapshot("ws-a", s.other);
+  const otherWorkspace = s.snapshot("ws-b", s.other);
+  const moved = [{ ...s.rows[0]!, path: s.other }, s.rows[1]!];
+  const open = async (kind: "console" | "family", snapshot: typeof here) =>
+    (await s.instance.open({ kind, snapshot })).status;
+
+  expect(await open("console", here)).toBe("terminal_created");
+  expect(await open("family", here)).toBe("terminal_created");
+  s.fake.setRoster(moved);
+  expect(await open("console", there)).toBe("terminal_created");
+  expect(await open("console", otherWorkspace)).toBe("terminal_created");
+  s.fake.setRoster(s.rows);
+
+  s.host.listTruncated = true;
+  s.host.listOnly = ["t-1"];
+  expect(await open("console", here)).toBe("terminal_focused");
+  s.host.listOnly = undefined;
+  expect(await open("family", here)).toBe("terminal_focused");
+  s.fake.setRoster(moved);
+  expect(await open("console", there)).toBe("terminal_focused");
+  expect(s.host.focused).toEqual(["t-1", "t-2", "t-3"]);
+
+  s.fake.setRoster(s.rows);
+  for (const id of ["t-1", "t-2", "t-3"]) s.host.live.delete(id);
+  s.host.listTruncated = false;
+  // Decline creation so the key that triggered cleanup can be probed too.
+  s.host.terminalCreate = false;
+  expect(await s.instance.open({ kind: "console", snapshot: here })).toMatchObject({ refusal: "not_offered" });
+  s.host.terminalCreate = true;
+  s.host.calls.length = 0;
+  expect(await open("console", here)).toBe("terminal_created");
+  expect(await open("family", here)).toBe("terminal_created");
+  s.fake.setRoster(moved);
+  expect(await open("console", there)).toBe("terminal_created");
+  expect(s.host.calls).not.toContain("terminal.list");
+  expect(await open("console", otherWorkspace)).toBe("terminal_focused");
+  expect(s.host.focused.at(-1)).toBe("t-4");
+});
