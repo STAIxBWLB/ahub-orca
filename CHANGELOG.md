@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1
+
+New in 0.2.1: Show status works again with ahub 0.57.0, whose status response outgrew the 8 KiB limit.
+
 - Status view (#40): accepts up to 1 MiB of ahub status output so current hub responses fit.
 
 ## 0.2.0
