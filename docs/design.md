@@ -54,15 +54,19 @@ for this worker session, the terminal ids `terminal.create` returned, keyed by c
 binding (id, host, root, kind), newest last, no cap, so a workspace id that points elsewhere and back still
 finds the consoles made for its original binding. On the next click for the same kind and binding,
 it asks `terminal.list` for that workspace, verifies the binding again against a fresh inventory, and calls
-`terminal.focus` on the newest tracked id still listed instead of creating a second console
-(`terminal_focused`, or `terminal_open` when Orca answers `focused: false`; either way the terminal is open,
-which is all the host API proves, not that the command still runs). Ids a complete list no longer shows are
-dropped; an incomplete list drops nothing, so an id it could not rule out stays a candidate. A changed
-binding refuses; nothing listed, a failed focus (which keeps the id), or an Orca without these methods
-(`orca.host.has`) creates a console as before, verifying the binding again first whenever the host was asked. Opens for one kind and workspace run one at a time, so overlapping clicks or palette
-commands make one console, and one that waited verifies the workspace again before it shows or creates
-anything. A list Orca cut short (over 50 terminals) cannot rule an id out, so a console is created then, as
-before #16, rather than refusing for as long as the workspace has that many terminals. It never calls `orca terminal switch`, never reads or types into a terminal, and never finds a console it did not create.
+`terminal.focus` on the newest tracked id still listed for that kind and binding. A successful
+focus returns `terminal_focused`. When Orca answers `focused: false`, the worker returns
+`terminal_open` without creating a console. Either result proves only that the terminal is open,
+not that the command still runs. A failed binding recheck returns its refusal without
+focusing or creating a terminal. After a successful recheck, a complete list drops absent ids across
+both console kinds and all bindings for that workspace id. A truncated list preserves every tracked id.
+A list Orca cuts short (over 50 terminals) falls back to creating a console when it omits all
+eligible ids, subject to the usual binding checks.
+If the host lacks the methods, the list contains no eligible id, or listing or focusing throws, the
+worker falls back to console creation with a fresh binding check before creating. A focus error alone
+leaves the id tracked. Opens for one kind and workspace run one at a time, and a request that waited
+verifies the workspace again before showing or creating anything. It never calls `orca terminal switch`, never reads or types into a terminal, and
+never finds a console it did not create.
 
 ## Selection is exact
 

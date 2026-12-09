@@ -95,9 +95,11 @@ export function createCompanion(ports) {
    * answers. For the same reason the binding is verified right after the list, before any id is pruned or focused.
    */
   async function focusKnown(kind, binding) {
-    const key = consoleKey(kind, binding), known = consoles.get(key);
-    if (!known) return undefined;
+    const key = consoleKey(kind, binding);
+    if (!consoles.has(key)) return undefined;
     if (!ports.host.has("terminal.list") || !ports.host.has("terminal.focus")) return undefined;
+    // A different console kind can create a terminal while the host answers. Prune only entries that this list could have seen.
+    const candidates = [...consoles];
     let got;
     try { got = await ports.host.call("terminal.list", { workspaceId: binding.id }); } catch { return RECHECK; }
     // The list belongs to this binding only if the binding still holds once it is answered: verify before anything is pruned or focused.
@@ -105,9 +107,16 @@ export function createCompanion(ports) {
     if (!fresh.ok) return fresh;
     if (!got || !Array.isArray(got.terminals)) return undefined;
     const ids = new Set(got.terminals.filter(t => t && typeof t.id === "string").map(t => t.id));
-    if (got.truncated === false) known.ids = known.ids.filter(id => ids.has(id));
-    if (!known.ids.length) { consoles.delete(key); return undefined; }
-    const terminalId = [...known.ids].reverse().find(id => ids.has(id));
+    if (got.truncated === false) {
+      for (const [candidateKey, candidate] of candidates) {
+        const [, workspaceId] = JSON.parse(candidateKey);
+        if (workspaceId !== binding.id || consoles.get(candidateKey) !== candidate) continue;
+        candidate.ids = candidate.ids.filter(id => ids.has(id));
+        if (!candidate.ids.length) consoles.delete(candidateKey);
+      }
+    }
+    const known = consoles.get(key);
+    const terminalId = known && [...known.ids].reverse().find(id => ids.has(id));
     if (!terminalId) return undefined;
     let result;
     // A failed focus does not show the terminal closed, so its id stays a candidate until a complete list no longer shows it.
