@@ -120,13 +120,22 @@ test("AC4: a hostile or malformed status never reaches the projection as text, a
   }
 });
 
+test("#40: status reads accept current ahub output larger than 8 KiB", async () => {
+  const stdout = JSON.stringify({ ...JSON.parse(REAL()), version: "0.57.0", features: { padding: "x".repeat(16 * 1024) } });
+  const s = setup({ stdout, exitCode: 0 });
+  expect(await s.instance.status({ snapshot: s.snapshot })).toMatchObject({
+    ok: true, state: "running", version: "0.57.0", missing: [],
+  });
+  expect(s.cli.calls[0]).toMatchObject({ maxOutputBytes: 1024 * 1024 });
+});
+
 test("failure cases: a missing executable, a failing run, a timeout and an oversize answer are closed refusals that carry no text", async () => {
   const failing = setup({ stdout: "boom with /Users/secret/path", stderr: "Error: /Users/secret/other", exitCode: 1 });
   expect(await failing.instance.status({ snapshot: failing.snapshot })).toMatchObject({ ok: false, refusal: "cli_failed" });
   expect(JSON.stringify(await setup({ stdout: "x", stderr: "ahub: something else /Users/secret", exitCode: 1 }).instance.status({ snapshot: failing.snapshot }))).not.toContain("secret");
   const slow = setup({ stdout: "", exitCode: 0, durationMs: 60_000 });
   expect(await slow.instance.status({ snapshot: slow.snapshot })).toMatchObject({ ok: false, refusal: "cli_timeout" });
-  const big = setup({ stdout: "x".repeat(20_000), exitCode: 0 });
+  const big = setup({ stdout: "x".repeat(1024 * 1024 + 1), exitCode: 0 });
   expect(await big.instance.status({ snapshot: big.snapshot })).toMatchObject({ ok: false, refusal: "cli_output_too_large" });
   const base = setup({ stdout: "", exitCode: 0 });
   const gone = worker.createCompanion({ host: base.host, readSettings: async () => ({ localHostIds: "local" }), spawnCli: async () => { throw Object.assign(new Error("ENOENT /Users/secret"), { code: "ENOENT" }); }, log: (l: string) => base.logs.push(l) });
