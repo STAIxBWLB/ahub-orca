@@ -11,7 +11,7 @@ their own functionality without it.
 [![MIT license](https://img.shields.io/badge/license-MIT-475569)](LICENSE)
 [![CI](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml/badge.svg)](https://github.com/STAIxBWLB/ahub-orca/actions/workflows/ci.yml)
 
-Version **0.1.2**. See the [changelog](CHANGELOG.md).
+Version **0.2.0**. See the [changelog](CHANGELOG.md).
 
 ## What it does
 
@@ -46,12 +46,12 @@ asks for, and you approve it before it runs.
 **From a Git URL**:
 
 1. Open **Settings → Plugins**.
-2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.1.2`.
-   Keep `#v0.1.2` at the end so the release tag is installed.
-3. Review and approve the **trusted worker** and the five capabilities Orca lists for v0.1.2 (the next release
-   adds `agent:read`, listed under [Access and privacy](#access-and-privacy), and asks for approval again).
+2. Choose **Add plugin → From a Git URL...** and enter `https://github.com/STAIxBWLB/ahub-orca#v0.2.0`.
+   Keep `#v0.2.0` at the end so the release tag is installed.
+3. Review and approve the **trusted worker** and the six capabilities Orca lists for v0.2.0. See
+   [Access and privacy](#access-and-privacy) for what each capability allows.
 
-Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.1.2`. It stops at the approval
+Or from a terminal: `orca plugin install STAIxBWLB/ahub-orca@v0.2.0`. It stops at the approval
 step and prints the fingerprint to approve.
 
 **From a local checkout** (development, or before the first tag). Use an isolated Orca profile for a first run:
@@ -110,7 +110,7 @@ Under **Settings → Plugins → agent-hub**:
 
 ## Access and privacy
 
-This development build asks for six capabilities, and nothing else (v0.1.2 asks for the first five):
+This build asks for six capabilities, and nothing else:
 
 | Capability | Used for |
 | --- | --- |

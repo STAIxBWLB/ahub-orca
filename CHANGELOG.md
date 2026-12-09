@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+## 0.2.0
+
+New in 0.2.0: the status panel marks hub peers running in the selected workspace's Orca panes. Orca asks you to approve the update again because `agent:read` lets the companion receive agent status events for those markers.
+
 - Status view (#17): peers that run in one of the selected workspace's Orca panes are marked "Orca agent here", matched by the pane key in Orca's agent status events against the hub's `orcaPaneKey`; the key never reaches the panel. Adds the `agent.status.changed` event and the `agent:read` capability, so updating asks for approval again.
 - Contract: the companion now reads companion CLI contract v2 (copied from agent-hub v0.53.0); a hub on v1 keeps working, without the marker.
+- Console focus (#19): a complete terminal list now clears closed console IDs across both console types and previous bindings for the same workspace.
+- Status view (#31): empty pane keys no longer produce a marker or occupy the pane cache.
+- Verification docs (#33): added a person-run console focus procedure for Orca 1.4.259 or newer. Its native result remains NOT RUN.
 
 ## 0.1.2
 
