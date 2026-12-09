@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Status view (#40): accepts up to 1 MiB of ahub status output so current hub responses fit.
+
 ## 0.2.0
 
 New in 0.2.0: the status panel marks hub peers running in the selected workspace's Orca panes. Orca asks you to approve the update again because `agent:read` lets the companion receive agent status events for those markers.

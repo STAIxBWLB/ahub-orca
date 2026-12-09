@@ -7,6 +7,7 @@ import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canon
 const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
 export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboard": "dashboard", "show-status": "status" });
+const STATUS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 1024 * 1024 });
 // ponytail: `ahub projects --json` prints every registered project with a nested status (about 16 KB each when running), so it gets its own cap; raise it, or ask ahub for a lean form, if 4 MB is ever reached.
 const PROJECTS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 4 * 1024 * 1024 });
 /** What `ahub` prints, as its first words, when no hub runs for the project (src/hub/control-client.ts). Tested as a prefix and never returned. */
@@ -202,7 +203,7 @@ export function createCompanion(ports) {
     const verified = verifyBinding(value.snapshot, raw, ctx);
     if (!verified.ok) return done("status.read", verified);
     let result;
-    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["status", "--json"], cwd: verified.binding.root, hostId: verified.binding.hostId, ...CLI_LIMITS }); }
+    try { result = await ports.spawnCli({ executable: ctx.settings.ahubPath ?? "ahub", argv: ["status", "--json"], cwd: verified.binding.root, hostId: verified.binding.hostId, ...STATUS_LIMITS }); }
     catch (error) { return done("status.read", refuse(error && typeof error === "object" && error.code === "ENOENT" ? "cli_missing" : "cli_failed")); }
     const ran = classifyStatusRun(result, result?.stderrSaysNoHub === true);
     if (ran.kind === "offline") return done("status.read", { ok: true, state: "offline", ...fixedReading() });
