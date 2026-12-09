@@ -68,22 +68,20 @@ contents, one-time links or task text in this file: ids and counts only.
 | 13 | `orca plugin dev unload .` (or uninstall) | removed (yes / no); `orca plugin list` no longer shows it (yes / no) |
 | 14 | `orca plugin logs local.agent-hub-companion` before removal | the log holds only lines like `entry.open: ok` and no path, name, link or output (yes / no) |
 
-## Terminal focus recheck (O4, person-run leg)
+## Terminal focus (person-run leg)
 
-**Status: NOT RUN.** The 2026-11-09 read-only evidence recheck on Orca 1.4.254
-left focus unsupported; no focus action was added. No terminal was switched or
-driven and no plugin was loaded for that recheck. This is separate from the
-native open/disable procedure above and is not native UX acceptance.
+**Status: NOT RUN.** Use Orca 1.4.259 or newer (host API 1.7) and a plugin revision
+that includes #19. Run this leg after steps 6 and 7, before disabling the plugin.
+Use the same isolated profile and two selectable local demo workspaces. Call the
+workspace used in steps 6 and 7 A, and the second workspace B. Record counts and
+yes/no answers only.
 
-| Leg | Record |
-| --- | --- |
-| Exact plugin id to current same-host CLI handle mapping, workspace identity and runtime/incarnation freshness | NOT RUN; mapping unproven in installed declarations and CLI inventory |
-| Focus the verified existing console in an isolated profile, without creation/replacement; count actions separately | NOT RUN; blocked until a safe mapping and guarded focus implementation exist |
-| Stale, ambiguous and cross-host bindings retain the manual command and never switch another project's terminal | NOT RUN; no native focus implementation to exercise |
-
-Use only an isolated profile and throwaway project for any later person-run
-proof. Do not treat CLI inventory success as focus or UI proof. Record counts and
-closed verdicts only, never terminal contents, paths, tickets or live identifiers.
+| Step | What to do | Record |
+| --- | --- | --- |
+| F1 | In A, open another terminal yourself and leave it visible. With A selected in the panel, click **Open console** again. | The console from step 6 is shown (yes / no). The terminal you opened was focused by the click (yes / no, expected no). New terminals in A: ___ (expected 0). |
+| F2 | Close the companion console in A. With A still selected, click **Open console** and select the new terminal tab. | A replacement console is visible (yes / no). New terminals in A: ___ (expected 1). |
+| F3 | With the replacement console visible, click **Open family console**, then **Open console**. | The first click shows the family console from step 7 (yes / no). The second shows the replacement console from F2 (yes / no). New terminals in A: ___ (expected 0). |
+| F4 | Select B and click **Open console**. Select its new console tab, then reselect A in the panel and click **Open console**. Compare B's terminals before and after the click for A. | The click for A shows the console from F2 (yes / no). B's console stayed open without being focused by that click (yes / no). New terminals in B after the click for A: ___ (expected 0). |
 
 ## Result
 
