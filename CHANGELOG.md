@@ -10,6 +10,8 @@ New in 0.2.0: the status panel marks hub peers running in the selected workspace
 - Contract: the companion now reads companion CLI contract v2 (copied from agent-hub v0.53.0); a hub on v1 keeps working, without the marker.
 
 - Console focus (#19): a complete terminal list now clears closed console IDs across both console types and previous bindings for the same workspace.
+- Status view (#31): empty pane keys no longer produce a marker or occupy the pane cache.
+- Verification docs (#33): added a person-run console focus procedure for Orca 1.4.259 or newer. Its native result remains NOT RUN.
 - Release documentation (PR #26): recorded the v0.1.2 release checks.
 
 ## 0.1.2
