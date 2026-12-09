@@ -55,7 +55,7 @@ export function projectStatus(raw, fetchedAt, now, paneHere) {
       if (!ID.test(id) || !isObject(row)) { ok = false; break; }
       const state = typeof row.state === "string" && PEER_STATES.includes(row.state) ? row.state : "unknown";
       // Contract v2 (#17): a peer Orca started carries its pane key. The key itself never leaves; only whether Orca reported that pane in the selected workspace does.
-      const pane = typeof row.orcaPaneKey === "string" && row.orcaPaneKey.length <= 2048 && !CONTROL.test(row.orcaPaneKey) ? row.orcaPaneKey : null;
+      const pane = typeof row.orcaPaneKey === "string" && row.orcaPaneKey.length > 0 && row.orcaPaneKey.length <= 2048 && !CONTROL.test(row.orcaPaneKey) ? row.orcaPaneKey : null;
       rows.push({ id, state, queued: count(row.queued) ? row.queued : null, attached: row.attached === false ? false : true, ...(pane === null ? {} : { orcaPane: paneHere?.(pane) === true }) });
     }
     if (ok) peers = rows.sort((a, b) => a.id.localeCompare(b.id));

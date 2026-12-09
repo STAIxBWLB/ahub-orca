@@ -294,7 +294,7 @@ export function createCompanion(ports) {
   // (contract v2) is that key. Memory only, the newest MAX_PANES panes; a pane no event has named yet is simply not marked.
   const panes = new Map();
   function notePane(payload) {
-    if (!payload || typeof payload !== "object" || typeof payload.paneKey !== "string" || payload.paneKey.length > 2048) return;
+    if (!payload || typeof payload !== "object" || typeof payload.paneKey !== "string" || payload.paneKey.length === 0 || payload.paneKey.length > 2048) return;
     // Only `workspaceListId` (host API 1.7) is the id `workspace.list` uses; the raw `workspaceId` can differ, so an event without it marks nothing.
     const id = typeof payload.workspaceListId === "string" ? payload.workspaceListId : null;
     panes.delete(payload.paneKey);

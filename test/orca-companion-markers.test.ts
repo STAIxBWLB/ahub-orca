@@ -46,3 +46,26 @@ test("a pane that moved workspace, an event without a list id (before host API 1
   const reading = await s.instance.status({ snapshot: s.snapshot });
   expect(reading.peers.map((p: any) => [p.id, p.orcaPane])).toEqual([["claude", false], ["codex", false], ["pi", undefined]]);
 });
+
+test("#31: an empty peer pane key produces no marker field", async () => {
+  const s = setup({ claude: { state: "busy", queued: 0, orcaPaneKey: "" } });
+  const reading = await s.instance.status({ snapshot: s.snapshot });
+  expect(reading.peers).toEqual([{ id: "claude", state: "busy", queued: 0, attached: true }]);
+});
+
+test("#31: an empty pane event does not occupy the bounded pane cache", async () => {
+  const s = setup({
+    claude: { state: "busy", queued: 0, orcaPaneKey: "pane-0" },
+    codex: { state: "idle", queued: 0, orcaPaneKey: "" },
+  });
+  // Fill the 1024-entry cache. Storing the empty key would evict the first valid pane.
+  for (let i = 0; i < 1024; i++) {
+    s.instance.notePane({ workspaceListId: "ws-a", paneKey: `pane-${i}` });
+  }
+  s.instance.notePane({ workspaceListId: "ws-a", paneKey: "" });
+  const reading = await s.instance.status({ snapshot: s.snapshot });
+  expect(reading.peers).toEqual([
+    { id: "claude", state: "busy", queued: 0, attached: true, orcaPane: true },
+    { id: "codex", state: "idle", queued: 0, attached: true },
+  ]);
+});
