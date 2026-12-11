@@ -465,8 +465,9 @@ $("join-toggle").addEventListener("change", setJoin);
 if (typeof orca.on === "function") {
   for (const name of ["workspace.created", "workspace.removed"]) orca.on(name, () => { void refresh({ keep: selected ?? eventKeep }); });
   orca.on("workspace.changed", payload => { focusedContext = payload && payload.context ? payload.context : null; markFocused(); });
+  // workspaceListId came with host API 1.7 (Orca 1.4.259); older Orca sends only the raw workspaceId, which a folder workspace shares with workspace.list. A stray match only re-reads.
   orca.on("agent.status.changed", payload => {
-    if (selected && payload && payload.workspaceListId === selected.id) void readJoin();
+    if (selected && payload && (payload.workspaceListId === selected.id || payload.workspaceId === selected.id)) void readJoin();
   });
 }
 // The dock's height is kept as the page's bottom scroll padding (see the html rule above).

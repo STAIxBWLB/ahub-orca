@@ -23,7 +23,10 @@ const LAUNCH_NOTICES = Object.freeze({
   cli_timeout: "The agent started without joining agent-hub because ahub did not answer in time.",
   cli_output_too_large: "The agent started without joining agent-hub because ahub's answer was too large.",
   unrecognized_output: "The agent started without joining agent-hub because ahub returned an answer this companion does not recognize.",
+  env_limit: "The agent started without joining agent-hub because its launch already carries too many environment variables for Orca.",
 });
+// Orca's agent.launch.before accepts at most 64 env keys after every hook in the chain.
+const LAUNCH_ENV_MAX = 64;
 /** What `ahub` prints, as its first words, when no hub runs for the project (src/hub/control-client.ts). Tested as a prefix and never returned. */
 const NO_HUB_PREFIX = "ahub: no hub running for ";
 const MAX_PANES = 1024;
@@ -491,10 +494,12 @@ export function createCompanion(ports) {
     }
     if (code) { noteLaunch(snapshot.id, code); return; }
     if (!event.env || typeof event.env !== "object" || Array.isArray(event.env)) { noteLaunch(snapshot.id, "unrecognized_output"); return; }
+    const env = { ...event.env, ...line.env };
+    if (Object.keys(env).length > LAUNCH_ENV_MAX) { noteLaunch(snapshot.id, "env_limit"); return; }
     if (deadline - now() <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
     launchNotices.delete(snapshot.id);
     log("launch.join: ok");
-    return next({ ...event, command: line.command, env: { ...event.env, ...line.env } });
+    return next({ ...event, command: line.command, env });
   }
 
   /**

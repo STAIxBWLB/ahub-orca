@@ -157,6 +157,14 @@ test("join reads and notices stay scoped to their workspace and separate from sc
   afterLaunch.reply.resolve({ ok: true, on: true, notice: "A later launch notice.", noticeId: 3 });
   await flush();
   expect(f.get("join-notice").textContent).toBe("A later launch notice.");
+  // An Orca before host API 1.7 sends only the raw workspaceId; for a folder workspace it is the workspace.list id.
+  f.emit("agent.status.changed", { workspaceId: "b" });
+  const olderOrca = f.requests.at(-1)!;
+  expect(olderOrca).not.toBe(afterLaunch);
+  expect(olderOrca.name).toBe("join.get");
+  olderOrca.reply.resolve({ ok: true, on: true, notice: "An older Orca notice." });
+  await flush();
+  expect(f.get("join-notice").textContent).toBe("An older Orca notice.");
   expect(f.get("status").textContent).toBe("Opening...");
   openRequest.reply.resolve({ ok: true, status: "terminal_created" }); await opening;
   expect(f.get("status").textContent).toContain("A terminal was created");

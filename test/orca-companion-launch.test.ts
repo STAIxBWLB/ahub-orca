@@ -187,6 +187,16 @@ for (const [name, response] of [
   });
 }
 
+test("a launch whose merged env would pass Orca's 64-key limit is left unchanged with a notice", async () => {
+  const s = setup([{ stdout: JSON.stringify(LAUNCH), exitCode: 0 }]);
+  await enable(s);
+  const crowded = Object.fromEntries(Array.from({ length: 62 }, (_, i) => ["OTHER_" + i, "x"]));
+  const continued: unknown[] = [];
+  expect(await s.instance.launch(s.event({ env: crowded }), (event: unknown) => continued.push(event))).toBeUndefined();
+  expect(continued).toEqual([]);
+  expect((await readNotice(s)).notice).toContain("too many environment variables");
+});
+
 test("AC3: only the newest notice is kept; it stays across reads and a joined launch or an opt-in change clears it", async () => {
   const s = setup([
     { stdout: "", stderr: "refusal", exitCode: 1 },
