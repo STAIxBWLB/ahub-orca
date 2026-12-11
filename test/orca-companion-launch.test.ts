@@ -13,12 +13,13 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 class StoreHost {
   readonly calls: { method: string; params?: any }[] = [];
   readonly store = new Map<string, unknown>();
-  constructor(readonly fake: FakeOrcaCompanionHost) {}
-  has(method: string) { return method.startsWith("storage.") || this.fake.has(method); }
+  constructor(readonly fake: FakeOrcaCompanionHost, readonly terminals: Record<string, string[]>) {}
+  has(method: string) { return method.startsWith("storage.") || method === "terminal.list" || this.fake.has(method); }
   async call(method: string, params?: any) {
     this.calls.push({ method, params: structuredClone(params) });
     if (method === "storage.get") return { value: this.store.has(params.key) ? structuredClone(this.store.get(params.key)) : null };
     if (method === "storage.set") { this.store.set(params.key, structuredClone(params.value)); return { ok: true }; }
+    if (method === "terminal.list") return { terminals: (this.terminals[params.workspaceId] ?? []).map(id => ({ id })), truncated: false };
     return this.fake.call(method, params);
   }
 }
@@ -33,6 +34,10 @@ const CLAUDE_LAUNCH = {
 };
 function setup(responses: OrcaCompanionFixtureCliResponse[] = [], extra: {
   hostId?: string;
+  listId?: string;
+  rawWorkspaceId?: string;
+  terminalId?: string | null;
+  terminals?: Record<string, string[]>;
   readSettings?: () => Promise<unknown>;
   spawnCli?: (call: any) => Promise<any>;
   now?: () => number;
@@ -42,10 +47,10 @@ function setup(responses: OrcaCompanionFixtureCliResponse[] = [], extra: {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "ahub-orca-launch-"))); dirs.push(base);
   const root = join(base, "project"), other = join(base, "other"); mkdirSync(root); mkdirSync(other);
   const hostId = extra.hostId ?? "local";
-  const row = { id: "workspace-a", kind: "worktree", name: "workspace", path: root, branch: "main", hostId };
+  const row = { id: extra.listId ?? "workspace-a", kind: "worktree", name: "workspace", path: root, branch: "main", hostId };
   const fake = new FakeOrcaCompanionHost({ offeredMethods: ["workspace.list"], surface: "worker",
     capabilities: ["workspace:read", "storage:own"], workspaces: [row] });
-  const host = new StoreHost(fake);
+  const host = new StoreHost(fake, extra.terminals ?? { [row.id]: ["terminal-a"] });
   const cli = new FakeOrcaCompanionCli({ hostId, scripted: responses });
   const calls: any[] = [], logs: string[] = [];
   const spawnCli = extra.spawnCli ?? (async (call: any) => { calls.push({ ...call, argv: [...call.argv] }); return cli.run(call); });
@@ -61,7 +66,8 @@ function setup(responses: OrcaCompanionFixtureCliResponse[] = [], extra: {
   });
   const snapshot = { id: row.id, hostId, root, kind: row.kind };
   const event = (over: Record<string, unknown> = {}) => ({
-    agent: "codex", workspaceId: row.id, workspaceKind: row.kind,
+    agent: "codex", workspaceId: extra.rawWorkspaceId ?? row.id, workspaceKind: row.kind,
+    ...(extra.terminalId === null ? {} : { terminalId: extra.terminalId ?? "terminal-a" }),
     command: "/opt/homebrew/bin/codex --model gpt-5 --resume 'session id'",
     env: { KEEP: "yes" }, ...over,
   });
@@ -106,6 +112,47 @@ test("AC2: the original command is one --command argv item and ahub's launchLine
   expect(s.calls[1].argv).toEqual(["launch-line", "claude", "--json", "--exec", "self", "--command", "claude --model opus"]);
   expect(s.host.calls.filter(call => call.method === "workspace.list")).toHaveLength(5); // opt-in write and preflight/postflight for both launches
   expect(s.logs).toEqual(["join.set: ok", "launch.join: ok", "launch.join: ok"]);
+});
+
+test("AC2: a raw worktree id resolves to the opted-in workspace through Orca's exact terminal id", async () => {
+  const s = setup([{ stdout: JSON.stringify(LAUNCH), exitCode: 0 }], {
+    listId: "identity:repo-a:worktree-7",
+    rawWorkspaceId: "worktree-7",
+    terminalId: "terminal-a",
+  });
+  await enable(s);
+  const rewritten: unknown[] = [];
+  await s.instance.launch(s.event(), (event: unknown) => rewritten.push(event));
+  expect(rewritten).toEqual([{ ...s.event(), command: LAUNCH.command, env: { KEEP: "yes", ...LAUNCH.env } }]);
+  expect(s.host.calls.filter(call => call.method === "terminal.list").map(call => call.params)).toEqual([{ workspaceId: s.snapshot.id }]);
+  expect(s.calls[0]!.cwd).toBe(s.root);
+  expect((await readNotice(s)).notice).toBeUndefined();
+});
+
+test("a raw worktree id without a terminal match is not guessed from a name or path", async () => {
+  const s = setup([{ stdout: JSON.stringify(LAUNCH), exitCode: 0 }], {
+    listId: "identity:repo-a:worktree-7",
+    rawWorkspaceId: "worktree-7",
+    terminalId: "another-terminal",
+  });
+  await enable(s);
+  expect(await s.instance.launch(s.event(), () => { throw Error("unmatched raw id was rewritten"); })).toBeUndefined();
+  expect(s.calls).toEqual([]);
+  expect(s.host.calls.filter(call => call.method === "terminal.list")).toHaveLength(1);
+});
+
+test("raw-id resolution uses the hook deadline and never starts ahub after terminal lookup times out", async () => {
+  const s = setup([{ stdout: JSON.stringify(LAUNCH), exitCode: 0 }], {
+    listId: "identity:repo-a:worktree-7",
+    rawWorkspaceId: "worktree-7",
+    terminalId: "terminal-a",
+    setTimeout: ((callback: TimerHandler) => setTimeout(callback, 0)) as typeof setTimeout,
+  });
+  const originalCall = s.host.call.bind(s.host);
+  s.host.call = (method: string, params?: any) => method === "terminal.list" ? new Promise(() => {}) : originalCall(method, params);
+  await enable(s);
+  expect(await s.instance.launch(s.event(), () => { throw Error("lookup timeout launch was rewritten"); })).toBeUndefined();
+  expect(s.calls).toEqual([]);
 });
 
 test("AC3: refusal and stderr become one safe panel notice; stderr and command text never leave the worker", async () => {

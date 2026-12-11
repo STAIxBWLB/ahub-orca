@@ -410,6 +410,33 @@ export function createCompanion(ports) {
     const verified = verifyBinding(snapshot, inventoryResult.value, ctx);
     return verified.ok ? { binding: verified.binding, ctx } : { refusal: verified.refusal };
   }
+  async function findLaunchSnapshot(deadline, event, joined) {
+    // agent.launch.before can carry Orca's raw worktree id, while workspace.list adds its identity prefix. Only an exact terminalId listed under an opted-in local binding can bridge them.
+    if (typeof event.terminalId !== "string" || event.terminalId.length === 0 || !ports.host.has("terminal.list")) return undefined;
+    const [settingsResult, inventoryResult] = await Promise.all([
+      beforeDeadline(deadline, () => ports.readSettings()),
+      beforeDeadline(deadline, () => inventory()),
+    ]);
+    if (settingsResult === DEADLINE || inventoryResult === DEADLINE) return undefined;
+    if ("error" in settingsResult || "error" in inventoryResult || inventoryResult.value === undefined) return undefined;
+    const ctx = { settings: parseSettings(settingsResult.value), canonicalize, platform: ports.platform ?? process.platform };
+    const read = readInventory(inventoryResult.value);
+    if (!read.ok) return undefined;
+    const byId = new Map(joined.map(snapshot => [snapshot.id, snapshot]));
+    const matches = [];
+    for (const row of read.rows) {
+      const snapshot = byId.get(row.id);
+      if (!snapshot) continue;
+      const bound = bindWorkspaceRow(row, ctx);
+      if (!bound.ok) continue; // never ask Orca for terminals on an unbound or remote workspace
+      const result = await beforeDeadline(deadline, () => ports.host.call("terminal.list", { workspaceId: bound.binding.id }));
+      if (result === DEADLINE || "error" in result) return undefined;
+      const got = result.value;
+      if (!got || typeof got !== "object" || !Array.isArray(got.terminals) || got.truncated !== false) return undefined;
+      if (got.terminals.some(terminal => terminal && terminal.id === event.terminalId)) matches.push(snapshot);
+    }
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   async function launch(event, next) {
     if (!event || typeof event !== "object" || Array.isArray(event) || typeof next !== "function") return;
     if (event.agent !== "claude" && event.agent !== "codex") return;
@@ -417,19 +444,19 @@ export function createCompanion(ports) {
     if (event.workspaceKind !== null && event.workspaceKind !== undefined && !["folder", "worktree"].includes(event.workspaceKind)) return;
 
     const deadline = now() + LAUNCH_BUDGET_MS;
-    let snapshot;
     const joinedResult = await joinedWithin(deadline);
     if (joinedResult === DEADLINE || "error" in joinedResult || !Array.isArray(joinedResult.value)) return;
-    const matches = joinedResult.value.filter(item => item.id === event.workspaceId);
-    if (matches.length !== 1) return;
-    snapshot = matches[0];
-    if (event.workspaceKind != null && snapshot.kind !== event.workspaceKind) { noteLaunch(event.workspaceId, "binding_changed"); return; }
+    if (joinedResult.value.length === 0) return;
+    const snapshot = joinedResult.value.find(item => item.id === event.workspaceId)
+      ?? await findLaunchSnapshot(deadline, event, joinedResult.value);
+    if (!snapshot) return;
+    if (event.workspaceKind != null && snapshot.kind !== event.workspaceKind) { noteLaunch(snapshot.id, "binding_changed"); return; }
 
     const initial = await launchState(deadline, snapshot);
-    if (initial.timeout || initial.unavailable) { noteLaunch(event.workspaceId, "host_slow"); return; }
-    if (initial.refusal) { noteLaunch(event.workspaceId, initial.refusal === "invalid_setting" ? "invalid_setting" : "binding_changed"); return; }
+    if (initial.timeout || initial.unavailable) { noteLaunch(snapshot.id, "host_slow"); return; }
+    if (initial.refusal) { noteLaunch(snapshot.id, initial.refusal === "invalid_setting" ? "invalid_setting" : "binding_changed"); return; }
     const runMs = deadline - now();
-    if (runMs <= 0) { noteLaunch(event.workspaceId, "host_slow"); return; }
+    if (runMs <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
 
     let result;
     let runError;
@@ -441,7 +468,7 @@ export function createCompanion(ports) {
       ...LAUNCH_LIMITS,
       timeoutMs: runMs,
     }));
-    if (runResult === DEADLINE) { noteLaunch(event.workspaceId, "host_slow"); return; }
+    if (runResult === DEADLINE) { noteLaunch(snapshot.id, "host_slow"); return; }
     if ("error" in runResult) runError = runResult.error;
     else result = runResult.value;
 
@@ -450,9 +477,9 @@ export function createCompanion(ports) {
       launchState(deadline, snapshot),
     ]);
     if (joinedAgainResult === DEADLINE || "error" in joinedAgainResult || !Array.isArray(joinedAgainResult.value)
-      || stateAgain.timeout || stateAgain.unavailable) { noteLaunch(event.workspaceId, "host_slow"); return; }
+      || stateAgain.timeout || stateAgain.unavailable) { noteLaunch(snapshot.id, "host_slow"); return; }
     if (!joinedAgainResult.value.some(item => same(item, snapshot))) return;
-    if (!stateAgain.binding || !same(stateAgain.binding, snapshot)) { noteLaunch(event.workspaceId, "binding_changed"); return; }
+    if (!stateAgain.binding || !same(stateAgain.binding, snapshot)) { noteLaunch(snapshot.id, "binding_changed"); return; }
 
     let code;
     let line;
@@ -465,9 +492,9 @@ export function createCompanion(ports) {
       line = readLaunchLine(result.stdout);
       if (!line) code = "unrecognized_output";
     }
-    if (code) { noteLaunch(event.workspaceId, code); return; }
-    if (!event.env || typeof event.env !== "object" || Array.isArray(event.env)) { noteLaunch(event.workspaceId, "unrecognized_output"); return; }
-    if (deadline - now() <= 0) { noteLaunch(event.workspaceId, "host_slow"); return; }
+    if (code) { noteLaunch(snapshot.id, code); return; }
+    if (!event.env || typeof event.env !== "object" || Array.isArray(event.env)) { noteLaunch(snapshot.id, "unrecognized_output"); return; }
+    if (deadline - now() <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
     log("launch.join: ok");
     return next({ ...event, command: line.command, env: { ...event.env, ...line.env } });
   }
