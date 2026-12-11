@@ -1,6 +1,6 @@
 # Receipt: #28 launch join hook, local inspect
 
-Run on 2026-12-11 with Orca CLI 1.4.304 on macOS. `orca plugin validate .` and `orca plugin check .` both exited 0. This is a local CLI receipt; the CI-pinned Orca CLI 1.4.255 run is pending. The inspect content hash below describes the tree before this receipt was added. Adding this receipt changes the inspected tree.
+Run on 2026-12-11 with Orca CLI 1.4.304 on macOS, on the PR #45 tree after the round-3 review fixes (manifest version 0.2.2). `orca plugin validate .` and `orca plugin check .` both exited 0. This is a local CLI receipt. The CI-pinned Orca CLI 1.4.255 ran validate, check and inspect on head 2ebeae5 (the commit before this refresh) and passed; CI on the final head is in the PR checks. The inspect content hash below describes the tree before this receipt was refreshed, since refreshing it changes the inspected tree.
 
 The output is copied from `orca plugin inspect . --json` (exit 0); only the local checkout paths are replaced by `<repo>`. It shows the `agent.launch.before` hook and the existing six capabilities, with no new capability.
 
@@ -18,7 +18,7 @@ The output is copied from `orca plugin inspect . --json` (exit 0); only the loca
     "plugin": {
       "pluginKey": "local.agent-hub-companion",
       "name": "agent-hub",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "needsApproval": true,
       "grants": {
         "execution": "trusted-worker",
@@ -82,11 +82,11 @@ The output is copied from `orca plugin inspect . --json` (exit 0); only the loca
         ]
       }
     },
-    "contentHash": "40d7fb2862a0122f61695509c7cfdd5f83ae4fd7e5b0adc21c90f5d5b4f0e5a4",
-    "fileCount": 56,
-    "totalBytes": 468829
+    "contentHash": "13e25511ae4c79d907dc7962c8b51a5b20bca439f987247c9099a0a214b70951",
+    "fileCount": 70,
+    "totalBytes": 1244770
   }
 }
 ```
 
-Not run: CI-pinned Orca CLI validation and inspect, plus native loading and launch behavior in an isolated Orca profile; those remain CI and person-run legs.
+Not run: native loading and launch behavior in an isolated Orca profile; that remains a person-run leg.

@@ -174,6 +174,7 @@ for (const [name, response] of [
   ["timeout", { stdout: "", exitCode: null, timedOut: true }],
   ["out-of-contract JSON", { stdout: "not-json", exitCode: 0 }],
   ["blank command", { stdout: JSON.stringify({ ...LAUNCH, command: "  " }), exitCode: 0 }],
+  ["non-string env value", { stdout: JSON.stringify({ ...LAUNCH, env: { ...LAUNCH.env, EXTRA: 1 } }), exitCode: 0 }],
   ["missing absolute project path", { stdout: JSON.stringify({ command: LAUNCH.command, env: { AGENTHUB_PROJECT_DIR: "relative", AGENTHUB_STATE_DIR: "/state" } }), exitCode: 0 }],
 ] as const) {
   test("AC3: " + name + " leaves the launch unchanged with one notice", async () => {

@@ -177,6 +177,7 @@ export function readLaunchLine(stdout) {
   if (typeof value.command !== "string" || value.command.trim().length === 0) return undefined;
   const env = value.env;
   if (!env || typeof env !== "object" || Array.isArray(env) || ![Object.prototype, null].includes(Object.getPrototypeOf(env))) return undefined;
+  if (Object.values(env).some(entry => typeof entry !== "string")) return undefined;
   if (typeof env.AGENTHUB_PROJECT_DIR !== "string" || !env.AGENTHUB_PROJECT_DIR.startsWith("/")
     || typeof env.AGENTHUB_STATE_DIR !== "string" || !env.AGENTHUB_STATE_DIR.startsWith("/")) return undefined;
   return { command: value.command, env };
