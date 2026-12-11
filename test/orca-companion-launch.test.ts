@@ -104,7 +104,7 @@ test("AC2: the original command is one --command argv item and ahub's launchLine
   ]);
   expect(s.calls[0].cwd).toBe(s.root);
   expect(s.calls[0].timeoutMs).toBeGreaterThan(0);
-  expect(s.calls[0].timeoutMs).toBeLessThanOrEqual(2000);
+  expect(s.calls[0].timeoutMs).toBeLessThanOrEqual(1500);
   const claudeEvent = s.event({ agent: "claude", command: "claude --model opus" });
   const claudeResult: any[] = [];
   await s.instance.launch(claudeEvent, (event: unknown) => claudeResult.push(event));
@@ -167,7 +167,6 @@ test("AC3: refusal and stderr become one safe panel notice; stderr and command t
   expect(notice.notice).toContain("ahub did not accept this launch");
   expect(notice.notice).not.toContain("/secret/project");
   expect(notice.notice).not.toContain("codex --model");
-  expect(notice.noticeId).toBeTypeOf("number");
   expect(s.logs.join("\n")).not.toMatch(/older than|secret|AGENTHUB|codex --model/);
 });
 
@@ -183,24 +182,39 @@ for (const [name, response] of [
     const continued: unknown[] = [];
     expect(await s.instance.launch(s.event(), (event: unknown) => continued.push(event))).toBeUndefined();
     expect(continued).toEqual([]);
-    expect((await readNotice(s)).noticeId).toBeTypeOf("number");
+    expect((await readNotice(s)).notice).toBeTypeOf("string");
   });
 }
 
-test("AC3: each failed launch has one notice, and a panel read acknowledges only the notice it showed", async () => {
+test("AC3: only the newest notice is kept; it stays across reads and a joined launch or an opt-in change clears it", async () => {
   const s = setup([
-    { stdout: "", stderr: "first refusal", exitCode: 1 },
-    { stdout: "", stderr: "second refusal", exitCode: 1 },
+    { stdout: "", stderr: "refusal", exitCode: 1 },
+    { stdout: "", exitCode: null, timedOut: true },
+    { stdout: JSON.stringify(LAUNCH), exitCode: 0 },
+    { stdout: "", stderr: "refusal", exitCode: 1 },
   ]);
   await enable(s);
   await s.instance.launch(s.event(), () => {});
-  const first = await readNotice(s);
-  expect(first.noticeId).toBeTypeOf("number");
   await s.instance.launch(s.event(), () => {});
-  const second = await s.instance.handlers["join.get"]({ snapshot: s.snapshot, shown: first.noticeId });
-  expect(second.noticeId).toBeTypeOf("number");
-  expect(second.noticeId).not.toBe(first.noticeId);
-  expect(second.notice).toBe(first.notice);
+  expect((await readNotice(s)).notice).toContain("ahub did not answer in time");
+  expect((await readNotice(s)).notice).toContain("ahub did not answer in time"); // a read does not acknowledge it
+  await s.instance.launch(s.event(), () => "joined");
+  expect((await readNotice(s)).notice).toBeUndefined();
+  await s.instance.launch(s.event(), () => {});
+  expect((await readNotice(s)).notice).toContain("did not accept");
+  await enable(s);
+  expect((await readNotice(s)).notice).toBeUndefined();
+  expect(await s.instance.handlers["join.get"]({ snapshot: s.snapshot, shown: 1 })).toMatchObject({ ok: false });
+});
+
+test("a CLI run cut off by the hook deadline is noted as an ahub timeout, not a slow host", async () => {
+  const s = setup([], {
+    spawnCli: () => new Promise(() => {}),
+    setTimeout: ((callback: TimerHandler) => setTimeout(callback, 0)) as typeof setTimeout,
+  });
+  await enable(s);
+  expect(await s.instance.launch(s.event(), () => { throw Error("timed out launch was rewritten"); })).toBeUndefined();
+  expect((await readNotice(s)).notice).toContain("ahub did not answer in time");
 });
 
 test("AC4: remote, changed binding and changed opt-in never receive a rewritten launch", async () => {
@@ -241,7 +255,7 @@ test("AC4: remote, changed binding and changed opt-in never receive a rewritten 
   expect((await readNotice(optedOut)).notice).toBeUndefined();
 });
 
-test("the settings and inventory reads share the two-second deadline with the CLI timeout", async () => {
+test("the settings and inventory reads share the hook budget with the CLI timeout, which leaves time for the recheck", async () => {
   let logicalNow = 0, budgetPhase = false;
   const s = setup([{ stdout: "", exitCode: null, timedOut: true }], {
     now: () => logicalNow,
@@ -256,7 +270,7 @@ test("the settings and inventory reads share the two-second deadline with the CL
   await enable(s);
   budgetPhase = true;
   await s.instance.launch(s.event(), () => { throw Error("timeout launch was rewritten"); });
-  expect(s.calls[0].timeoutMs).toBe(1200);
+  expect(s.calls[0].timeoutMs).toBe(1700 - 800 - 200);
   expect((await readNotice(s)).notice).toContain("ahub did not answer in time");
 });
 

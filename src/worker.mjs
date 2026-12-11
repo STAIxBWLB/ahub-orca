@@ -10,7 +10,9 @@ export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboa
 const STATUS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 1024 * 1024 });
 // ponytail: `ahub projects --json` prints every registered project with a nested status (about 16 KB each when running), so it gets its own cap; raise it, or ask ahub for a lean form, if 4 MB is ever reached.
 const PROJECTS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 4 * 1024 * 1024 });
-const LAUNCH_BUDGET_MS = 2_000;
+// Orca waits 2 s for the hook from before it calls the worker, so the worker's budget keeps a margin under that, and the CLI's timeout leaves time for the post-answer recheck.
+const LAUNCH_BUDGET_MS = 1_700;
+const LAUNCH_RECHECK_MS = 200;
 const LAUNCH_LIMITS = Object.freeze({ maxOutputBytes: 8192 });
 const LAUNCH_NOTICES = Object.freeze({
   host_slow: "The agent started without joining agent-hub because Orca did not answer the launch hook in time.",
@@ -290,38 +292,33 @@ export function createCompanion(ports) {
     if (!ports.host.has("storage.set")) return false;
     try { await ports.host.call("storage.set", { key: JOIN_KEY, value: snapshots }); return true; } catch { return false; }
   };
+  // The newest launch notice per workspace, kept until a later launch of that workspace joins or the person changes its opt-in.
   const launchNotices = new Map();
-  let launchNoticeId = 0;
   const noteLaunch = (workspaceId, code) => {
-    const pending = launchNotices.get(workspaceId) ?? [];
-    pending.push({ id: ++launchNoticeId, message: LAUNCH_NOTICES[code] });
-    launchNotices.set(workspaceId, pending);
+    launchNotices.delete(workspaceId);
+    launchNotices.set(workspaceId, LAUNCH_NOTICES[code]);
+    if (launchNotices.size > MAX_PANES) launchNotices.delete(launchNotices.keys().next().value);
     log("launch.join: " + code);
   };
   const joinGet = input => serial(async () => {
-    const value = exact(input, ["snapshot"]) ?? exact(input, ["snapshot", "shown"]);
-    if (!value || !readSnapshot(value.snapshot) || "shown" in value && !Number.isSafeInteger(value.shown)) return done("join.get", refuse("bad_request"));
+    const value = exact(input, ["snapshot"]);
+    if (!value || !readSnapshot(value.snapshot)) return done("join.get", refuse("bad_request"));
     const joined = await joinedRead();
     if (joined === undefined) return done("join.get", refuse("not_offered"));
-    const pending = launchNotices.get(value.snapshot.id) ?? [];
-    if (Number.isSafeInteger(value.shown)) {
-      const index = pending.findIndex(item => item.id === value.shown);
-      if (index >= 0) pending.splice(index, 1);
-      if (pending.length === 0) launchNotices.delete(value.snapshot.id);
-    }
-    const notice = pending[0];
+    const notice = launchNotices.get(value.snapshot.id);
     const ctx = await context();
     const raw = await inventory();
-    if (raw === undefined) return done("join.get", notice ? { ok: true, on: false, notice: notice.message, noticeId: notice.id } : refuse("inventory_unavailable"));
+    if (raw === undefined) return done("join.get", notice ? { ok: true, on: false, notice } : refuse("inventory_unavailable"));
     const verified = verifyBinding(value.snapshot, raw, ctx);
-    if (!verified.ok) return done("join.get", notice ? { ok: true, on: false, notice: notice.message, noticeId: notice.id } : verified);
-    return done("join.get", { ok: true, on: joined.some(snapshot => same(snapshot, verified.binding)), ...(notice ? { notice: notice.message, noticeId: notice.id } : {}) });
+    if (!verified.ok) return done("join.get", notice ? { ok: true, on: false, notice } : verified);
+    return done("join.get", { ok: true, on: joined.some(snapshot => same(snapshot, verified.binding)), ...(notice ? { notice } : {}) });
   });
   const joinSet = input => serial(async () => {
     const value = exact(input, ["snapshot", "on"]);
     if (!value || typeof value.on !== "boolean" || !readSnapshot(value.snapshot)) return done("join.set", refuse("bad_request"));
     const joined = await joinedRead();
     if (joined === undefined) return done("join.set", refuse("not_offered"));
+    launchNotices.delete(value.snapshot.id);
     if (!value.on) {
       const rest = joined.filter(snapshot => snapshot.id !== value.snapshot.id);
       return done("join.set", await joinedWrite(rest) ? { ok: true, on: false } : refuse("not_offered"));
@@ -455,7 +452,7 @@ export function createCompanion(ports) {
     const initial = await launchState(deadline, snapshot);
     if (initial.timeout || initial.unavailable) { noteLaunch(snapshot.id, "host_slow"); return; }
     if (initial.refusal) { noteLaunch(snapshot.id, initial.refusal === "invalid_setting" ? "invalid_setting" : "binding_changed"); return; }
-    const runMs = deadline - now();
+    const runMs = deadline - now() - LAUNCH_RECHECK_MS;
     if (runMs <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
 
     let result;
@@ -468,7 +465,7 @@ export function createCompanion(ports) {
       ...LAUNCH_LIMITS,
       timeoutMs: runMs,
     }));
-    if (runResult === DEADLINE) { noteLaunch(snapshot.id, "host_slow"); return; }
+    if (runResult === DEADLINE) { noteLaunch(snapshot.id, "cli_timeout"); return; }
     if ("error" in runResult) runError = runResult.error;
     else result = runResult.value;
 
@@ -495,6 +492,7 @@ export function createCompanion(ports) {
     if (code) { noteLaunch(snapshot.id, code); return; }
     if (!event.env || typeof event.env !== "object" || Array.isArray(event.env)) { noteLaunch(snapshot.id, "unrecognized_output"); return; }
     if (deadline - now() <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
+    launchNotices.delete(snapshot.id);
     log("launch.join: ok");
     return next({ ...event, command: line.command, env: { ...event.env, ...line.env } });
   }

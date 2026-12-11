@@ -131,7 +131,8 @@ This build asks for six capabilities, and nothing else:
 
 - **Only workspace bindings and transient notices are kept.** The plugin's own storage holds the selected
   workspace and any launch-join opt-ins as id, host, kind and real folder, written only after the worker
-  verifies them. Launch notices stay in worker memory until the panel reads them. No CLI output, launch
+  verifies them. The newest launch notice of each workspace stays in worker memory until a later launch there
+  joins or its opt-in changes. No CLI output, launch
   command, one-time link, task text or credential is written to storage, a setting or the log. A one-time
   dashboard link is held in memory for at most 55 seconds, then dropped. The
   ids of the console terminals the plugin created are held in the plugin's memory until Orca stops it, and never
@@ -226,6 +227,9 @@ checked against fixtures only.
   running a command.
 - **Launch joining needs ahub 0.58.0 or newer.** Older daemons and commands ahub cannot preserve start the
   agent as usual and leave a notice. Remote workspaces are out of scope.
+- **Some worktree launches are not tied to their workspace.** Orca's launch hook names a worktree by an id
+  `workspace.list` does not use; the companion ties the two only through the terminal Orca made for the
+  launch. A launch without one starts as usual, without joining and without a notice.
 - **Orca agent markers need an event.** A pane is known once its agent has reported a status change to Orca
   since the plugin's worker last started; until then its peer is not marked. The worker keeps this in memory
   only, so when Orca restarts it (including stopping an idle worker and starting it again for the panel) the

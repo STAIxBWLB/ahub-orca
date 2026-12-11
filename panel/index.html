@@ -116,7 +116,6 @@ let linkTimer = 0;
 let generation = 0;          // selection, refresh and open responses belong only to their initiating UI state
 let joinGeneration = 0;      // opt-in reads, writes and launch notices have their own request order
 let joinOn = false;
-let joinNoticeId = null;
 const LINK_LIVES_MS = 55_000; // ahub's own link expires after 60 seconds
 const FILTER_FROM = 9;        // the filter box appears only when there are more rows than fit at a glance
 let listGeneration = 0;      // the rows drawn by one refresh; a projects reply belongs only to the list it was asked for
@@ -196,25 +195,24 @@ async function readStatus() {
   finally { if (requestGeneration === generation && selected) setActions(true); }
 }
 
-function showJoinNotice(text, bad = false, id = null) {
+function showJoinNotice(text, bad = false) {
   const notice = $("join-notice");
   notice.textContent = text ?? "";
   notice.className = bad ? "bad" : "";
   notice.hidden = !text;
-  joinNoticeId = id;
 }
 async function readJoin() {
   if (!selected) return;
   const snapshot = Object.freeze({ ...selected }), requestGeneration = ++joinGeneration;
-  const toggle = $("join-toggle"), shown = joinNoticeId;
+  const toggle = $("join-toggle");
   toggle.disabled = true;
   try {
-    const result = await ask("join.get", { snapshot, ...(Number.isSafeInteger(shown) ? { shown } : {}) });
+    const result = await ask("join.get", { snapshot });
     if (requestGeneration !== joinGeneration || !selected || !same(selected, snapshot)) return;
     if (!result?.ok) { showJoinNotice(result?.guidance ?? "The join setting could not be read.", true); return; }
     joinOn = result.on === true;
     toggle.checked = joinOn;
-    showJoinNotice(result.notice ?? null, false, result.noticeId ?? null);
+    showJoinNotice(result.notice ?? null);
   } catch {
     if (requestGeneration === joinGeneration && selected && same(selected, snapshot)) showJoinNotice("The join setting could not be read.", true);
   } finally {
@@ -253,7 +251,7 @@ function choose(li, row, remember = true) {
   for (const other of rows.children) { other.setAttribute("aria-selected", "false"); other.tabIndex = -1; }
   li.setAttribute("aria-selected", "true"); li.tabIndex = 0;
   selected = { id: row.id, hostId: row.hostId, root: row.root, kind: row.kind };
-  joinGeneration++; joinOn = false; joinNoticeId = null;
+  joinGeneration++; joinOn = false;
   $("join-control").hidden = false; $("join-toggle").checked = false; $("join-toggle").disabled = true;
   showJoinNotice(null);
   setActions(true); dropLink(); dropStatus();
@@ -380,7 +378,7 @@ filter.addEventListener("input", applyFilter);
 async function refresh(event = null) {
   const requestGeneration = ++generation;
   eventKeep = event ? event.keep : null;
-  joinGeneration++; joinOn = false; joinNoticeId = null;
+  joinGeneration++; joinOn = false;
   $("join-control").hidden = true; $("join-toggle").checked = false; $("join-toggle").disabled = true;
   showJoinNotice(null);
   selected = null; setActions(false); dropLink(); dropStatus();
