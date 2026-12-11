@@ -25,6 +25,7 @@ class Element {
   getAttribute(key: string) { return this.attributes.get(key) ?? null; }
   addEventListener(event: string, listener: (event?: any) => unknown) { this.listeners.set(event, listener); }
   click() { return Promise.resolve(this.listeners.get("click")?.()); }
+  change() { return Promise.resolve(this.listeners.get("change")?.()); }
   focus() { this.focused = true; }
   select() {}
   remove() { this.removed = true; if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
@@ -38,7 +39,7 @@ function deferred() {
 }
 const workspaces = ["a", "b"].map(id => ({ id, name: id, branch: "main", root: `/fixture/${id}`, hostId: "local", kind: "worktree", selectable: true }));
 function fixture() {
-  const elements = new Map(["rows", "status", "link", "refresh", "dashboard", "console", "family", "statusbtn", "statusbox", "statusline", "statuspeers", "statusnote",
+  const elements = new Map(["rows", "status", "link", "refresh", "dashboard", "console", "family", "statusbtn", "join-control", "join-toggle", "join-notice", "statusbox", "statusline", "statuspeers", "statusnote",
     "filter", "offrows", "unavailable", "offcount", "cmdbox", "cmd", "copy", "statebadge", "setup", "help", "troubleshoot", "issues", "footver"].map(id => [id, new Element()]));
   for (const id of ["dashboard", "console", "family", "statusbtn"]) elements.get(id)!.disabled = true;
   elements.get("link")!.hidden = true;
@@ -68,7 +69,7 @@ function fixture() {
   runInContext(script.replace(/\nrefresh\(\);\s*$/, "\nglobalThis.initialRefresh = refresh();"), context);
   const get = (id: string) => elements.get(id)!;
   const choose = (index: number) => get("rows").children[index]!.click();
-  const state = () => runInContext("({selected, pendingLink, generation, reading})", context) as { selected: { id: string } | null; pendingLink: string | null; generation: number; reading: unknown };
+  const state = () => runInContext("({selected, pendingLink, generation, joinGeneration, joinOn, reading})", context) as { selected: { id: string } | null; pendingLink: string | null; generation: number; joinGeneration: number; joinOn: boolean; reading: unknown };
   const initial = async () => { requests[0]!.reply.resolve({ ok: true, rows: workspaces }); await context.initialRefresh; };
   return { requests, external, timers, get, choose, state, initial, copies, selections, breakCopy: () => { copyWorks = false; }, listWith: async (rows: unknown[]) => { requests[0]!.reply.resolve({ ok: true, rows }); await context.initialRefresh; }, setNow: (value: number) => { now = value; }, emit: (name: string, payload?: unknown) => events.get(name)!(payload), events, focus: () => windowEvents.get("focus")?.(), visible: () => documentEvents.get("visibilitychange")?.() };
 }
@@ -76,6 +77,7 @@ const linkReply = { ok: true, status: "link", url: "http://127.0.0.1:43111/auth?
 function noLink(f: ReturnType<typeof fixture>) {
   expect(f.state().pendingLink).toBeNull(); expect(f.get("link").hidden).toBe(true); expect(f.timers.size).toBe(0);
 }
+const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Bun.sleep(0); };
 
 for (const result of ["link", "terminal", "refusal", "error"] as const) test(`actual Orca panel discards delayed A ${result} after B selection, including finally`, async () => {
   const f = fixture(); await f.initial(); await f.choose(0);
@@ -112,6 +114,59 @@ test("a new open invalidates the previous request even for the same selection", 
   old.reply.resolve(linkReply); await first;
   expect(f.get("status").textContent).toBe("Opening..."); expect(f.get("family").disabled).toBe(true); noLink(f);
   current.reply.resolve({ ok: true, status: "terminal_created" }); await second;
+  expect(f.get("status").textContent).toContain("A terminal was created");
+});
+
+test("join reads and notices stay scoped to their workspace and separate from screen and copy state", async () => {
+  const f = fixture(); await f.initial(); await f.choose(0);
+  const aJoin = f.requests.at(-1)!;
+  expect(aJoin.name).toBe("join.get");
+  await f.choose(1);
+  const bJoin = f.requests.at(-1)!;
+  expect(bJoin.name).toBe("join.get");
+  aJoin.reply.resolve({ ok: true, on: true, notice: "OLD A NOTICE", noticeId: 1 });
+  await flush();
+  expect(f.state().selected?.id).toBe("b");
+  expect(f.get("join-toggle").checked).toBe(false);
+  expect(f.get("join-notice").textContent).toBe("");
+  bJoin.reply.resolve({ ok: true, on: false });
+  await flush();
+  expect(f.get("join-toggle").checked).toBe(false);
+
+  const turningOn = f.get("join-toggle").change(), setting = f.requests.at(-1)!;
+  expect(setting.name).toBe("join.set");
+  const opening = f.get("dashboard").click(), openRequest = f.requests.at(-1)!;
+  expect(openRequest.name).toBe("entry.open");
+  expect(f.get("status").textContent).toBe("Opening...");
+  const screenGeneration = f.state().generation;
+  setting.reply.resolve({ ok: true, on: true }); await turningOn;
+  const refreshed = f.requests.at(-1)!;
+  expect(refreshed.name).toBe("join.get");
+  expect(f.get("status").textContent).toBe("Opening...");
+  expect(f.state().generation).toBe(screenGeneration);
+  refreshed.reply.resolve({ ok: true, on: true, notice: "Agent started as usual.", noticeId: 2 });
+  await flush();
+  expect(f.get("join-notice").textContent).toBe("Agent started as usual.");
+  expect(f.get("cmdbox").hidden).toBe(true);
+  expect(f.get("cmd").textContent).toBe("");
+  expect(f.get("status").textContent).toBe("Opening...");
+
+  f.emit("agent.status.changed", { workspaceListId: "b" });
+  const afterLaunch = f.requests.at(-1)!;
+  expect(afterLaunch.name).toBe("join.get");
+  afterLaunch.reply.resolve({ ok: true, on: true, notice: "A later launch notice.", noticeId: 3 });
+  await flush();
+  expect(f.get("join-notice").textContent).toBe("A later launch notice.");
+  // An Orca before host API 1.7 sends only the raw workspaceId; for a folder workspace it is the workspace.list id.
+  f.emit("agent.status.changed", { workspaceId: "b" });
+  const olderOrca = f.requests.at(-1)!;
+  expect(olderOrca).not.toBe(afterLaunch);
+  expect(olderOrca.name).toBe("join.get");
+  olderOrca.reply.resolve({ ok: true, on: true, notice: "An older Orca notice." });
+  await flush();
+  expect(f.get("join-notice").textContent).toBe("An older Orca notice.");
+  expect(f.get("status").textContent).toBe("Opening...");
+  openRequest.reply.resolve({ ok: true, status: "terminal_created" }); await opening;
   expect(f.get("status").textContent).toContain("A terminal was created");
 });
 
@@ -209,7 +264,7 @@ test("U2: arrow keys move focus between rows and Enter selects exactly as a clic
   expect(f.state().selected).toBeNull();
   rows.key("Enter", b);
   expect(f.state().selected?.id).toBe("b"); expect(b.attributes.get("aria-selected")).toBe("true"); expect(a.attributes.get("aria-selected")).toBe("false");
-  expect(f.get("console").disabled).toBe(false); expect(f.requests.map(r => r.name)).toEqual(["workspaces.list", "projects.read", "selection.recall", "selection.remember"]); // selecting asks the worker only to remember it
+  expect(f.get("console").disabled).toBe(false); expect(f.requests.map(r => r.name)).toEqual(["workspaces.list", "projects.read", "selection.recall", "selection.remember", "join.get"]);
   rows.key(" ", a); expect(f.state().selected?.id).toBe("a");
   expect(rows.key("x", a)).toBe(false);
 });
@@ -388,12 +443,12 @@ test("U4: Orca's workspace events redraw the list, keep a selection still drawn 
   named(f, "projects.read")[0]!.reply.resolve({ ok: true, hubs: [{ id: "a", hostId: "local", root: "/fixture/a", kind: "worktree", state: "running" }] }); await Promise.resolve(); await Promise.resolve();
   await f.choose(1); const before = f.requests.length;
   f.emit("workspace.created", { workspace: { id: "c" } }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list"]); // no projects.read, no recall, no remember
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "join.get"]); // no projects.read, recall or remember
   expect(f.state().selected?.id).toBe("b"); expect(f.get("status").textContent).toBe("Orca's workspaces changed. Your selection is still there.");
   expect(titleWords(f.get("rows").children[0])).toContain("hub running"); // the badge comes back from the last reading
   f.emit("workspace.removed", { workspaceId: "b" }); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces.slice(0, 1) }); await Bun.sleep(0);
   expect(f.state().selected).toBeNull(); expect(f.get("status").textContent).toBe("That workspace is no longer in Orca's list. Select again."); expect(f.get("console").disabled).toBe(true);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list"]);
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "join.get", "workspaces.list"]);
 });
 
 test("U4: the focused-row hint marks only a single exact match, moves the Tab stop only while nothing is selected, and never selects or focuses", async () => {
@@ -418,7 +473,7 @@ test("U4: two workspace events before the first list reply still keep a selectio
   f.emit("workspace.created", { workspace: { id: "c" } }); const first = f.requests.at(-1)!;
   f.emit("workspace.created", { workspace: { id: "d" } }); const second = f.requests.at(-1)!;
   second.reply.resolve({ ok: true, rows: workspaces }); first.reply.resolve({ ok: true, rows: workspaces }); await Bun.sleep(0);
-  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list"]);
+  expect(f.requests.slice(before).map(r => r.name)).toEqual(["workspaces.list", "workspaces.list", "join.get"]);
   expect(f.state().selected?.id).toBe("b"); expect(f.get("console").disabled).toBe(false);
   expect(f.get("status").textContent).toBe("Orca's workspaces changed. Your selection is still there.");
   const refreshing = f.get("refresh").click(); f.requests.at(-1)!.reply.resolve({ ok: true, rows: workspaces }); await refreshing; // a refresh the person asks for starts clean

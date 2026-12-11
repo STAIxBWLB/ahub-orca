@@ -16,6 +16,9 @@
   (source and hash in [contract/SOURCE.md](contract/SOURCE.md)). An older ahub that does not report a status
   field shows "unavailable version" in the status view instead of a wrong value. The open buttons use
   `ahub ui`, `ahub console` and `acon ui`, which predate the contract.
+- **Optional launch join (#28, unreleased).** It reads companion-cli v4 and needs ahub 0.58.0 or newer.
+  Older daemons refuse in ahub; Orca's original launch continues unchanged. The other features continue to
+  use their listed v1/v2 contract paths.
 - **Orca agent markers (#17, added in 0.2.0).** Use Orca's `agent.status.changed` event and its `workspaceListId`
   (host API 1.7); an older Orca loads the plugin but marks no peer, so `engines.orca` stays `>=1.4.252`, and ahub 0.53.0 or newer
   (contract v2 `peers.<id>.orcaPaneKey`); an older hub shows no marker.

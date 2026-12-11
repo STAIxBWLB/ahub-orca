@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+New: you can opt in per workspace to join Claude or Codex launches from Orca to agent-hub. It is off by
+default; ahub 0.58.0 or newer keeps the launch's options, and any refusal leaves Orca's launch unchanged.
+
+- Launch join (#28): the trusted worker passes Orca's original command string to `ahub launch-line` as one
+  argument, then rechecks the opt-in and exact local workspace binding before handing back ahub's command
+  and environment. It never chooses a peer, role or account. Failures produce a separate panel notice.
+- Contract: copied companion CLI v4 from agent-hub v0.58.0. No capability was added; the native launch leg
+  remains person-run and NOT RUN.
+
 ## 0.2.2
 
 New in 0.2.2: the plugin page shows a cover and screenshots of the panel. The plugin itself is unchanged: no new capability, so an update from 0.2.1 keeps its approval.

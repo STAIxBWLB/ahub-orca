@@ -24,6 +24,7 @@ agent-hub screen for it:
 | Open console | Orca creates a terminal in that workspace running `'ahub' 'console'`; clicking again shows that terminal while it is open | a terminal you can see and close |
 | Open family console | the same, running `'acon' 'ui'` | a terminal you can see and close |
 | Show status | reads the project's public status once and shows counts and states: agent-hub version, tasks by state, each peer's state and queue, and **Orca agent here** on a peer that runs in one of this workspace's Orca panes | read-only, only when you click |
+| Join agent launches | when enabled for this workspace, passes ahub's joined command and environment to Orca for Claude and Codex launches, keeping the launch's options | only for an opted-in, locally bound workspace |
 
 It never approves, assigns, completes, retries, stops or upgrades anything, starts a hub, or writes
 configuration. Those decisions stay in the screens it opens.
@@ -32,8 +33,10 @@ configuration. Those decisions stay in the screens it opens.
 
 - **Orca desktop 1.4.252 or newer** on macOS. Other platforms are refused; see [Known limitations](#known-limitations).
 - **agent-hub (`ahub`) installed** on the same Mac, on `PATH` or set in the plugin's "ahub executable" setting.
-  The companion reads only what the [companion CLI contract v2](contract/companion-cli-v2.json) lists; a hub
-  on contract v1 works too, without the **Orca agent here** marker. See [COMPATIBILITY.md](COMPATIBILITY.md) for versions.
+  Existing screens read only what the [companion CLI contract v2](contract/companion-cli-v2.json) lists; a
+  hub on contract v1 works too, without the **Orca agent here** marker. Optional launch joining reads
+  [contract v4](contract/companion-cli-v4.json) and needs ahub 0.58.0 or newer. See
+  [COMPATIBILITY.md](COMPATIBILITY.md) for versions.
 - **An agent-hub project** in the workspace's folder. The console, dashboard and status need its hub
   running (`ahub up`); the companion never starts one.
 - `acon` installed, only for "Open family console".
@@ -74,6 +77,11 @@ It is not listed in a plugin catalog yet.
    folder is an agent-hub project. With more than 8 workspaces, type in the filter box to narrow the list.
 3. Choose **Open console**, **Open dashboard**, **Open family console** or **Show status**. These buttons and
    the result stay in view at the bottom of the panel, just above the help links, however long the list is.
+4. To join new Claude or Codex launches to the hub, turn on **Join Claude and Codex launches to agent-hub
+   for this workspace** after selecting it. It is off by default for every workspace. If ahub refuses the
+   command, takes too long, or the workspace changes, Orca starts the agent as usual and the panel shows one
+   notice. The companion passes the launch command through as one value; ahub decides whether it can
+   preserve the command and its options.
 
 Open console creates a new terminal in the background; select its tab to see it. Clicking Open console (or
 Open family console) again shows the terminal it created, as long as that terminal is still open, instead of
@@ -118,13 +126,15 @@ This build asks for six capabilities, and nothing else:
 | `workspace:write` | showing the selected workspace in Orca, and showing a console terminal it created again (`terminal.focus`) |
 | `terminal:send` | creating the console terminal (Orca requires it for `terminal.create`) |
 | `settings:own` | reading the three settings above |
-| `storage:own` | remembering the selected workspace for the panel and the palette commands |
+| `storage:own` | remembering the selected workspace and each workspace's optional launch-join setting |
 | `agent:read` | hearing Orca's agent status events, only to know which pane each agent runs in, for the **Orca agent here** marker |
 
-- **Only the selection is kept.** The plugin's own storage holds one value: the selected workspace's id,
-  host, kind and real folder, written only after the worker verifies them and dropped once they no longer
-  name the same workspace. No CLI output, one-time link, task text or credential is written to storage, a
-  setting or the log. A one-time dashboard link is held in memory for at most 55 seconds, then dropped. The
+- **Only workspace bindings and transient notices are kept.** The plugin's own storage holds the selected
+  workspace and any launch-join opt-ins as id, host, kind and real folder, written only after the worker
+  verifies them. The newest launch notice of each workspace stays in worker memory until a later launch there
+  joins or its opt-in changes. No CLI output, launch
+  command, one-time link, task text or credential is written to storage, a setting or the log. A one-time
+  dashboard link is held in memory for at most 55 seconds, then dropped. The
   ids of the console terminals the plugin created are held in the plugin's memory until Orca stops it, and never
   written to its storage, settings or log. Orca's own audit log records the plugin's host calls, these ids included.
 - **Status is a closed projection.** Only counts, ids and fixed state words are copied out of `ahub status --json`;
@@ -138,12 +148,17 @@ This build asks for six capabilities, and nothing else:
 - **Selection is exact.** A workspace is chosen by Orca's workspace id, never by name or branch. Before every
   action the worker re-reads the list and requires the same id, host, kind and real folder; otherwise it
   refuses and runs nothing.
+- **Launch joining stays opt-in.** The hook reads no launch setting until the launch has an exact workspace
+  id and is for Claude or Codex. It runs no CLI command while joining is off, and it runs ahub only after
+  the selected binding is verified as local. A second binding and opt-in read must still match after ahub
+  answers before Orca receives the rewritten command.
 - A trusted worker is full-access code once approved; Orca does not confine its files or child processes.
   Treat it as code you run.
 
 ## Troubleshooting
 
-Every refusal says what happened and runs nothing.
+For panel actions, every refusal says what happened and nothing is run. A refused launch rewrite leaves
+the launch unchanged, so Orca starts the agent as usual and the panel shows one notice.
 
 | Code | The panel says | Do this |
 | --- | --- | --- |
@@ -184,8 +199,8 @@ orca plugin dev unload .                                # remove a development f
 ```
 
 Removing it stops no agent, removes no worktree, edits no hub state and restores no setting,
-because it never changed any. Its own storage holds only the remembered workspace (id, host, kind and
-folder); what Orca does with a removed plugin's storage is Orca's.
+because it never changed any. Its own storage holds the remembered workspace and launch-join bindings
+(id, host, kind and folder); what Orca does with a removed plugin's storage is Orca's.
 
 ## Known limitations
 
@@ -196,6 +211,7 @@ checked against fixtures only.
 | Combination | Verdict | What happens | Receipt (person-run, NOT RUN) |
 | --- | --- | --- | --- |
 | `macos-local-desktop` | fixture only | everything above, checked against fixtures and real scripts | [native-receipt.md](native-receipt.md) |
+| `macos-local-launch-join` | fixture only | launch rewriting is checked with a fake Orca host and ahub; no native launch has been run | [native-receipt.md](native-receipt.md) |
 | `remote-workspace` | unsupported | refused before anything runs; you are shown `cd '<folder>' && 'ahub' 'console'`, with the workspace's folder there, to run on that host | [receipts/remote.md](receipts/remote.md) |
 | `windows-desktop` | unsupported | every workspace is refused with `unsupported_platform` | [receipts/windows.md](receipts/windows.md) |
 | `browser-or-mobile-client` | unsupported | no link is held or shown; it says to run `ahub ui` on the machine that runs the project | [receipts/browser-mobile.md](receipts/browser-mobile.md) |
@@ -206,8 +222,14 @@ checked against fixtures only.
   started yourself, or one from before Orca restarted or reloaded the plugin, is not found, so a new one is
   created. On Orca older than 1.4.259 (no terminal focus in its plugin API) every click creates a new one.
   The plugin never reads or types into a terminal.
-- **No background refresh.** Status and project badges are read only when you click or refresh; Orca's
-  workspace events redraw only Orca's list.
+- **No background CLI refresh.** Status and project badges are read only when you click or refresh; Orca's
+  workspace events redraw only Orca's list. Agent status events can refresh the launch notice line, without
+  running a command.
+- **Launch joining needs ahub 0.58.0 or newer.** Older daemons and commands ahub cannot preserve start the
+  agent as usual and leave a notice. Remote workspaces are out of scope.
+- **Some worktree launches are not tied to their workspace.** Orca's launch hook names a worktree by an id
+  `workspace.list` does not use; the companion ties the two only through the terminal Orca made for the
+  launch. A launch without one starts as usual, without joining and without a notice.
 - **Orca agent markers need an event.** A pane is known once its agent has reported a status change to Orca
   since the plugin's worker last started; until then its peer is not marked. The worker keeps this in memory
   only, so when Orca restarts it (including stopping an idle worker and starting it again for the panel) the

@@ -40,6 +40,11 @@
   #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #actions #link { grid-column: 1 / -1; }
+  #join-control { margin-top: 8px; }
+  #join-control label { display: flex; align-items: flex-start; gap: 6px; }
+  #join-toggle { margin: 3px 0 0; accent-color: var(--orca-primary); }
+  #join-notice { margin-top: 4px; min-height: 1.45em; color: var(--orca-muted-foreground); }
+  #join-notice.bad { color: var(--orca-destructive, #c0392b); }
   #status { margin-top: 8px; min-height: 2.8em; }
   #status.bad { color: var(--orca-destructive, #c0392b); }
   li.row code { margin-right: 6px; }
@@ -84,6 +89,8 @@
   <button id="statusbtn" type="button" disabled>Show status</button>
   <button id="link" type="button" class="primary" hidden>Open the link</button>
 </div>
+<div id="join-control" hidden><label><input id="join-toggle" type="checkbox" disabled> Join Claude and Codex launches to agent-hub for this workspace</label></div>
+<div id="join-notice" role="status" aria-live="polite" hidden></div>
 <div id="status" role="status" aria-live="polite"></div>
 <div id="cmdbox" hidden><code id="cmd"></code><button id="copy" type="button">Copy command</button></div>
 <div id="statusbox" aria-live="polite" hidden>
@@ -97,7 +104,7 @@
   <button id="help" type="button">Help</button>
   <button id="troubleshoot" type="button">Troubleshooting</button>
   <button id="issues" type="button">Report an issue</button>
-  <span class="note">agent-hub companion <span id="footver">0.2.2</span>, ahub CLI contract v2</span>
+  <span class="note">agent-hub companion <span id="footver">0.2.2</span>, ahub CLI contract v4</span>
 </footer>
 <script type="module">
 // The panel stores nothing itself (no localStorage). It asks the worker to remember the chosen workspace's binding, which the worker verifies before every write and every use.
@@ -107,6 +114,8 @@ let selected = null;          // { id, hostId, root, kind } the person chose; th
 let pendingLink = null;       // a one-time `ahub ui` link, held only until it is used or has expired
 let linkTimer = 0;
 let generation = 0;          // selection, refresh and open responses belong only to their initiating UI state
+let joinGeneration = 0;      // opt-in reads, writes and launch notices have their own request order
+let joinOn = false;
 const LINK_LIVES_MS = 55_000; // ahub's own link expires after 60 seconds
 const FILTER_FROM = 9;        // the filter box appears only when there are more rows than fit at a glance
 let listGeneration = 0;      // the rows drawn by one refresh; a projects reply belongs only to the list it was asked for
@@ -186,15 +195,70 @@ async function readStatus() {
   finally { if (requestGeneration === generation && selected) setActions(true); }
 }
 
+function showJoinNotice(text, bad = false) {
+  const notice = $("join-notice");
+  notice.textContent = text ?? "";
+  notice.className = bad ? "bad" : "";
+  notice.hidden = !text;
+}
+async function readJoin() {
+  if (!selected) return;
+  const snapshot = Object.freeze({ ...selected }), requestGeneration = ++joinGeneration;
+  const toggle = $("join-toggle");
+  toggle.disabled = true;
+  try {
+    const result = await ask("join.get", { snapshot });
+    if (requestGeneration !== joinGeneration || !selected || !same(selected, snapshot)) return;
+    if (!result?.ok) { showJoinNotice(result?.guidance ?? "The join setting could not be read.", true); return; }
+    joinOn = result.on === true;
+    toggle.checked = joinOn;
+    showJoinNotice(result.notice ?? null);
+  } catch {
+    if (requestGeneration === joinGeneration && selected && same(selected, snapshot)) showJoinNotice("The join setting could not be read.", true);
+  } finally {
+    if (requestGeneration === joinGeneration && selected && same(selected, snapshot)) toggle.disabled = false;
+  }
+}
+async function setJoin() {
+  if (!selected) return;
+  const snapshot = Object.freeze({ ...selected }), desired = $("join-toggle").checked, previous = joinOn;
+  const requestGeneration = ++joinGeneration, toggle = $("join-toggle");
+  toggle.disabled = true;
+  try {
+    const result = await ask("join.set", { snapshot, on: desired });
+    if (requestGeneration !== joinGeneration || !selected || !same(selected, snapshot)) return;
+    if (!result?.ok) {
+      toggle.checked = previous;
+      showJoinNotice(result?.guidance ?? "The join setting could not be changed.", true);
+      return;
+    }
+    joinOn = result.on === true;
+    toggle.checked = joinOn;
+    showJoinNotice(null);
+    void readJoin();
+  } catch {
+    if (requestGeneration === joinGeneration && selected && same(selected, snapshot)) {
+      toggle.checked = previous;
+      showJoinNotice("The join setting could not be changed.", true);
+    }
+  } finally {
+    if (requestGeneration === joinGeneration && selected && same(selected, snapshot)) toggle.disabled = false;
+  }
+}
+
 function choose(li, row, remember = true) {
   generation++;
   for (const other of rows.children) { other.setAttribute("aria-selected", "false"); other.tabIndex = -1; }
   li.setAttribute("aria-selected", "true"); li.tabIndex = 0;
   selected = { id: row.id, hostId: row.hostId, root: row.root, kind: row.kind };
+  joinGeneration++; joinOn = false;
+  $("join-control").hidden = false; $("join-toggle").checked = false; $("join-toggle").disabled = true;
+  showJoinNotice(null);
   setActions(true); dropLink(); dropStatus();
   say("Selected. Choose a screen to open, or show its status.");
   // Remembered for the palette commands. A store that is missing or refuses changes nothing here: the selection in this page still works.
   if (remember) ask("selection.remember", { snapshot: Object.freeze({ ...selected }) }).catch(() => {});
+  void readJoin();
 }
 // Setup problems are shown once above the list, in the words of the worker's refusal or of the plugin settings: nothing here is guessed or fixed for the person.
 const SETTINGS = "Settings → Plugins → agent-hub";
@@ -314,6 +378,9 @@ filter.addEventListener("input", applyFilter);
 async function refresh(event = null) {
   const requestGeneration = ++generation;
   eventKeep = event ? event.keep : null;
+  joinGeneration++; joinOn = false;
+  $("join-control").hidden = true; $("join-toggle").checked = false; $("join-toggle").disabled = true;
+  showJoinNotice(null);
   selected = null; setActions(false); dropLink(); dropStatus();
   say("Reading Orca's workspaces...");
   try {
@@ -393,10 +460,15 @@ $("refresh").addEventListener("click", () => refresh());
 $("dashboard").addEventListener("click", () => open("dashboard"));
 $("console").addEventListener("click", () => open("console"));
 $("family").addEventListener("click", () => open("family"));
+$("join-toggle").addEventListener("change", setJoin);
 // Orca's workspace events (frames need no manifest entry for them). Created and removed redraw the list; changed only moves the focused-row hint.
 if (typeof orca.on === "function") {
   for (const name of ["workspace.created", "workspace.removed"]) orca.on(name, () => { void refresh({ keep: selected ?? eventKeep }); });
   orca.on("workspace.changed", payload => { focusedContext = payload && payload.context ? payload.context : null; markFocused(); });
+  // workspaceListId came with host API 1.7 (Orca 1.4.259); older Orca sends only the raw workspaceId, which a folder workspace shares with workspace.list. A stray match only re-reads.
+  orca.on("agent.status.changed", payload => {
+    if (selected && payload && (payload.workspaceListId === selected.id || payload.workspaceId === selected.id)) void readJoin();
+  });
 }
 // The dock's height is kept as the page's bottom scroll padding (see the html rule above).
 const dock = $("dock");

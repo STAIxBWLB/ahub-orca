@@ -2,14 +2,31 @@
 // default export is the thin `activate(orca)` that Orca calls, wired to the real host, the real filesystem and the real child process. See README.md for what is and is not proven.
 import { spawn } from "node:child_process";
 import { STATUS_SENTENCES, classifyStatusRun, projectHubs, projectStatus } from "./status.mjs";
-import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readSnapshot, refuse, runCli, terminalCommand, verifyBinding } from "./companion.mjs";
+import { REMOTE_COMMAND, REFUSALS, CLI_LIMITS, ENTRY_KINDS, bindWorkspace, canonicalizeHere, entryFor, parseSettings, readInventory, readLaunchLine, readSnapshot, refuse, runCli, same, terminalCommand, verifyBinding } from "./companion.mjs";
 
-const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall"]);
+const HANDLERS = Object.freeze(["workspaces.list", "workspace.bind", "entry.open", "status.read", "projects.read", "selection.remember", "selection.recall", "join.get", "join.set"]);
 /** The palette commands (orca-plugin.json `contributes.commands`), each acting on the remembered selection. */
 export const COMMANDS = Object.freeze({ "open-console": "console", "open-dashboard": "dashboard", "show-status": "status" });
 const STATUS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 1024 * 1024 });
 // ponytail: `ahub projects --json` prints every registered project with a nested status (about 16 KB each when running), so it gets its own cap; raise it, or ask ahub for a lean form, if 4 MB is ever reached.
 const PROJECTS_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 4 * 1024 * 1024 });
+// Orca waits 2 s for the hook from before it calls the worker, so the worker's budget keeps a margin under that, and the CLI's timeout leaves time for the post-answer recheck.
+const LAUNCH_BUDGET_MS = 1_700;
+const LAUNCH_RECHECK_MS = 200;
+const LAUNCH_LIMITS = Object.freeze({ maxOutputBytes: 8192 });
+const LAUNCH_NOTICES = Object.freeze({
+  host_slow: "The agent started without joining agent-hub because Orca did not answer the launch hook in time.",
+  binding_changed: "The agent started without joining agent-hub because this workspace changed during launch.",
+  invalid_setting: "The agent started without joining agent-hub because the ahub executable setting is invalid.",
+  cli_missing: "The agent started without joining agent-hub because the ahub command was not found.",
+  cli_failed: "The agent started without joining agent-hub because ahub did not accept this launch. It started as usual.",
+  cli_timeout: "The agent started without joining agent-hub because ahub did not answer in time.",
+  cli_output_too_large: "The agent started without joining agent-hub because ahub's answer was too large.",
+  unrecognized_output: "The agent started without joining agent-hub because ahub returned an answer this companion does not recognize.",
+  env_limit: "The agent started without joining agent-hub because its launch already carries too many environment variables for Orca.",
+});
+// Orca's agent.launch.before accepts at most 64 env keys after every hook in the chain.
+const LAUNCH_ENV_MAX = 64;
 /** What `ahub` prints, as its first words, when no hub runs for the project (src/hub/control-client.ts). Tested as a prefix and never returned. */
 const NO_HUB_PREFIX = "ahub: no hub running for ";
 const MAX_PANES = 1024;
@@ -35,6 +52,9 @@ function exact(value, keys) {
  */
 export function createCompanion(ports) {
   const canonicalize = ports.canonicalize ?? canonicalizeHere;
+  const now = ports.now ?? Date.now;
+  const setTimer = ports.setTimeout ?? setTimeout;
+  const clearTimer = ports.clearTimeout ?? clearTimeout;
   // The only log lines: a handler name and a closed code. Never a path, a workspace name, a CLI line or a link.
   const log = code => { try { ports.log?.(code); } catch { /* logging never changes an outcome */ } };
   const context = async () => {
@@ -245,7 +265,7 @@ export function createCompanion(ports) {
   }
 
   // The remembered selection (#5 D1): one key in the plugin's own store, holding only the four binding fields, written only after it verifies against a fresh inventory, and re-verified
-  // before every use. A stored value that no longer names the same workspace is dropped. It is the only thing this plugin stores.
+  // before every use. A stored value that no longer names the same workspace is dropped.
   const SELECTION_KEY = "selection";
   const STALE = new Set(["missing", "changed", "remote", "host_unknown", "unreal_root", "unsupported_platform", "duplicate", "bad_request"]);
   const store = {
@@ -257,6 +277,66 @@ export function createCompanion(ports) {
   // Store reads and writes run one at a time in call order, so the last choice is the one kept even when an earlier one's inventory read is slower, and a recall cannot drop a newer write.
   let storeTurn = Promise.resolve();
   const serial = fn => { const run = storeTurn.then(fn, fn); storeTurn = run.catch(() => {}); return run; };
+
+  // Opt-ins are separate from the remembered panel selection and are keyed by a complete, verified workspace binding.
+  const JOIN_KEY = "join";
+  const joinedRead = async () => {
+    if (!ports.host.has("storage.get")) return undefined;
+    try {
+      const raw = (await ports.host.call("storage.get", { key: JOIN_KEY }))?.value;
+      if (raw == null) return [];
+      if (!Array.isArray(raw) || raw.length > 500) return [];
+      const snapshots = raw.map(readSnapshot);
+      if (snapshots.some(snapshot => !snapshot) || new Set(snapshots.map(snapshot => snapshot.id)).size !== snapshots.length) return [];
+      return snapshots;
+    } catch { return undefined; }
+  };
+  const joinedWrite = async snapshots => {
+    if (!ports.host.has("storage.set")) return false;
+    try { await ports.host.call("storage.set", { key: JOIN_KEY, value: snapshots }); return true; } catch { return false; }
+  };
+  // The newest launch notice per workspace, kept until a later launch of that workspace joins or the person changes its opt-in.
+  const launchNotices = new Map();
+  const noteLaunch = (workspaceId, code) => {
+    launchNotices.delete(workspaceId);
+    launchNotices.set(workspaceId, LAUNCH_NOTICES[code]);
+    if (launchNotices.size > MAX_PANES) launchNotices.delete(launchNotices.keys().next().value);
+    log("launch.join: " + code);
+  };
+  const joinGet = input => serial(async () => {
+    const value = exact(input, ["snapshot"]);
+    if (!value || !readSnapshot(value.snapshot)) return done("join.get", refuse("bad_request"));
+    const joined = await joinedRead();
+    if (joined === undefined) return done("join.get", refuse("not_offered"));
+    const notice = launchNotices.get(value.snapshot.id);
+    const ctx = await context();
+    const raw = await inventory();
+    if (raw === undefined) return done("join.get", notice ? { ok: true, on: false, notice } : refuse("inventory_unavailable"));
+    const verified = verifyBinding(value.snapshot, raw, ctx);
+    if (!verified.ok) return done("join.get", notice ? { ok: true, on: false, notice } : verified);
+    return done("join.get", { ok: true, on: joined.some(snapshot => same(snapshot, verified.binding)), ...(notice ? { notice } : {}) });
+  });
+  const joinSet = input => serial(async () => {
+    const value = exact(input, ["snapshot", "on"]);
+    if (!value || typeof value.on !== "boolean" || !readSnapshot(value.snapshot)) return done("join.set", refuse("bad_request"));
+    const joined = await joinedRead();
+    if (joined === undefined) return done("join.set", refuse("not_offered"));
+    launchNotices.delete(value.snapshot.id);
+    if (!value.on) {
+      const rest = joined.filter(snapshot => snapshot.id !== value.snapshot.id);
+      return done("join.set", await joinedWrite(rest) ? { ok: true, on: false } : refuse("not_offered"));
+    }
+    const ctx = await context();
+    if (ctx.settings.ahubInvalid) return done("join.set", refuse("invalid_setting"));
+    const raw = await inventory();
+    if (raw === undefined) return done("join.set", refuse("inventory_unavailable"));
+    const verified = verifyBinding(value.snapshot, raw, ctx);
+    if (!verified.ok) return done("join.set", verified);
+    const rest = joined.filter(snapshot => snapshot.id !== verified.binding.id);
+    if (rest.length >= 500) return done("join.set", refuse("bad_request"));
+    rest.push(verified.binding);
+    return done("join.set", await joinedWrite(rest) ? { ok: true, on: true } : refuse("not_offered"));
+  });
 
   const remember = input => serial(() => remembered(input));
   async function remembered(input) {
@@ -304,6 +384,124 @@ export function createCompanion(ports) {
     if (panes.size > MAX_PANES) panes.delete(panes.keys().next().value);
   }
 
+  const DEADLINE = Symbol("launch deadline");
+  async function beforeDeadline(deadline, task) {
+    const remaining = deadline - now();
+    if (remaining <= 0) return DEADLINE;
+    let timer;
+    const settled = Promise.resolve().then(task).then(value => ({ value }), error => ({ error }));
+    const expired = new Promise(resolve => { timer = setTimer(() => resolve(DEADLINE), remaining); });
+    try { return await Promise.race([settled, expired]); }
+    finally { if (timer !== undefined) clearTimer(timer); }
+  }
+  async function joinedWithin(deadline) {
+    const result = await beforeDeadline(deadline, () => serial(() => deadline - now() <= 0 ? DEADLINE : joinedRead()));
+    return result === DEADLINE || result?.value === DEADLINE ? DEADLINE : result;
+  }
+  async function launchState(deadline, snapshot) {
+    const [settingsResult, inventoryResult] = await Promise.all([
+      beforeDeadline(deadline, () => ports.readSettings()),
+      beforeDeadline(deadline, () => inventory()),
+    ]);
+    if (settingsResult === DEADLINE || inventoryResult === DEADLINE) return { timeout: true };
+    if ("error" in settingsResult || "error" in inventoryResult || inventoryResult.value === undefined) return { unavailable: true };
+    const ctx = { settings: parseSettings(settingsResult.value), canonicalize, platform: ports.platform ?? process.platform };
+    if (ctx.settings.ahubInvalid) return { refusal: "invalid_setting" };
+    const verified = verifyBinding(snapshot, inventoryResult.value, ctx);
+    return verified.ok ? { binding: verified.binding, ctx } : { refusal: verified.refusal };
+  }
+  async function findLaunchSnapshot(deadline, event, joined) {
+    // agent.launch.before can carry Orca's raw worktree id, while workspace.list adds its identity prefix. Only an exact terminalId listed under an opted-in local binding can bridge them.
+    if (typeof event.terminalId !== "string" || event.terminalId.length === 0 || !ports.host.has("terminal.list")) return undefined;
+    const [settingsResult, inventoryResult] = await Promise.all([
+      beforeDeadline(deadline, () => ports.readSettings()),
+      beforeDeadline(deadline, () => inventory()),
+    ]);
+    if (settingsResult === DEADLINE || inventoryResult === DEADLINE) return undefined;
+    if ("error" in settingsResult || "error" in inventoryResult || inventoryResult.value === undefined) return undefined;
+    const ctx = { settings: parseSettings(settingsResult.value), canonicalize, platform: ports.platform ?? process.platform };
+    const read = readInventory(inventoryResult.value);
+    if (!read.ok) return undefined;
+    const byId = new Map(joined.map(snapshot => [snapshot.id, snapshot]));
+    const matches = [];
+    for (const row of read.rows) {
+      const snapshot = byId.get(row.id);
+      if (!snapshot) continue;
+      const bound = bindWorkspaceRow(row, ctx);
+      if (!bound.ok) continue; // never ask Orca for terminals on an unbound or remote workspace
+      const result = await beforeDeadline(deadline, () => ports.host.call("terminal.list", { workspaceId: bound.binding.id }));
+      if (result === DEADLINE || "error" in result) return undefined;
+      const got = result.value;
+      if (!got || typeof got !== "object" || !Array.isArray(got.terminals) || got.truncated !== false) return undefined;
+      if (got.terminals.some(terminal => terminal && terminal.id === event.terminalId)) matches.push(snapshot);
+    }
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  async function launch(event, next) {
+    if (!event || typeof event !== "object" || Array.isArray(event) || typeof next !== "function") return;
+    if (event.agent !== "claude" && event.agent !== "codex") return;
+    if (typeof event.workspaceId !== "string" || event.workspaceId.length === 0 || typeof event.command !== "string") return;
+    if (event.workspaceKind !== null && event.workspaceKind !== undefined && !["folder", "worktree"].includes(event.workspaceKind)) return;
+
+    const deadline = now() + LAUNCH_BUDGET_MS;
+    const joinedResult = await joinedWithin(deadline);
+    if (joinedResult === DEADLINE || "error" in joinedResult || !Array.isArray(joinedResult.value)) return;
+    if (joinedResult.value.length === 0) return;
+    const snapshot = joinedResult.value.find(item => item.id === event.workspaceId)
+      ?? await findLaunchSnapshot(deadline, event, joinedResult.value);
+    if (!snapshot) return;
+    if (event.workspaceKind != null && snapshot.kind !== event.workspaceKind) { noteLaunch(snapshot.id, "binding_changed"); return; }
+
+    const initial = await launchState(deadline, snapshot);
+    if (initial.timeout || initial.unavailable) { noteLaunch(snapshot.id, "host_slow"); return; }
+    if (initial.refusal) { noteLaunch(snapshot.id, initial.refusal === "invalid_setting" ? "invalid_setting" : "binding_changed"); return; }
+    const runMs = deadline - now() - LAUNCH_RECHECK_MS;
+    if (runMs <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
+
+    let result;
+    let runError;
+    const runResult = await beforeDeadline(deadline, () => ports.spawnCli({
+      executable: initial.ctx.settings.ahubPath ?? "ahub",
+      argv: ["launch-line", event.agent, "--json", "--exec", "self", "--command", event.command],
+      cwd: initial.binding.root,
+      hostId: initial.binding.hostId,
+      ...LAUNCH_LIMITS,
+      timeoutMs: runMs,
+    }));
+    if (runResult === DEADLINE) { noteLaunch(snapshot.id, "cli_timeout"); return; }
+    if ("error" in runResult) runError = runResult.error;
+    else result = runResult.value;
+
+    const [joinedAgainResult, stateAgain] = await Promise.all([
+      joinedWithin(deadline),
+      launchState(deadline, snapshot),
+    ]);
+    if (joinedAgainResult === DEADLINE || "error" in joinedAgainResult || !Array.isArray(joinedAgainResult.value)
+      || stateAgain.timeout || stateAgain.unavailable) { noteLaunch(snapshot.id, "host_slow"); return; }
+    if (!joinedAgainResult.value.some(item => same(item, snapshot))) return;
+    if (!stateAgain.binding || !same(stateAgain.binding, snapshot)) { noteLaunch(snapshot.id, "binding_changed"); return; }
+
+    let code;
+    let line;
+    if (runError) code = runError && typeof runError === "object" && runError.code === "ENOENT" ? "cli_missing" : "cli_failed";
+    else if (!result || typeof result !== "object") code = "cli_failed";
+    else if (result.timedOut === true) code = "cli_timeout";
+    else if (result.truncated === true) code = "cli_output_too_large";
+    else if (result.exitCode !== 0) code = "cli_failed";
+    else {
+      line = readLaunchLine(result.stdout);
+      if (!line) code = "unrecognized_output";
+    }
+    if (code) { noteLaunch(snapshot.id, code); return; }
+    if (!event.env || typeof event.env !== "object" || Array.isArray(event.env)) { noteLaunch(snapshot.id, "unrecognized_output"); return; }
+    const env = { ...event.env, ...line.env };
+    if (Object.keys(env).length > LAUNCH_ENV_MAX) { noteLaunch(snapshot.id, "env_limit"); return; }
+    if (deadline - now() <= 0) { noteLaunch(snapshot.id, "host_slow"); return; }
+    launchNotices.delete(snapshot.id);
+    log("launch.join: ok");
+    return next({ ...event, command: line.command, env });
+  }
+
   /**
    * A palette command: the same open or status read as the panel's buttons, on the remembered selection, answered as one sentence for Orca to show. A one-time dashboard link holds a
    * ticket and needs the panel's click to open, so it is never returned here.
@@ -330,8 +528,8 @@ export function createCompanion(ports) {
   }
   const sentence = refusal => refusal.guidance + (refusal.command ? " Command: " + refusal.command : "");
 
-  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand, notePane,
-    handlers: { "workspaces.list": list, "workspace.bind": bind, "entry.open": open, "status.read": readStatus, "projects.read": readProjects, "selection.remember": remember, "selection.recall": recall } };
+  return { list, bind, open, status: readStatus, projects: readProjects, remember, recall, runCommand, notePane, launch,
+    handlers: { "workspaces.list": list, "workspace.bind": bind, "entry.open": open, "status.read": readStatus, "projects.read": readProjects, "selection.remember": remember, "selection.recall": recall, "join.get": joinGet, "join.set": joinSet } };
 }
 
 /**
@@ -379,6 +577,7 @@ export default async function activate(orca) {
   for (const id of Object.keys(COMMANDS)) disposables.push(orca.commands.register(id, () => companion.runCommand(id)));
   // #17: Orca's agent status events say which pane is in which workspace, for the status view's "Orca agent here" marker. An Orca without them never calls this.
   if (orca.events?.on) disposables.push(orca.events.on("agent.status.changed", payload => companion.notePane(payload)));
+  if (orca.hooks?.on) disposables.push(orca.hooks.on("agent.launch.before", (event, next) => companion.launch(event, next)));
   void REFUSALS; void CLI_LIMITS;
   return { dispose() { for (const d of disposables) d?.dispose?.(); } };
 }

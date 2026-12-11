@@ -169,6 +169,20 @@ export function parseDashboardOutput(stdout) {
   return { ok: true, status: "link", url: url.href };
 }
 
+/** Read only the launchLine fields this companion needs from the v4 contract. */
+export function readLaunchLine(stdout) {
+  let value;
+  try { value = JSON.parse(stdout); } catch { return undefined; }
+  if (!value || typeof value !== "object" || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return undefined;
+  if (typeof value.command !== "string" || value.command.trim().length === 0) return undefined;
+  const env = value.env;
+  if (!env || typeof env !== "object" || Array.isArray(env) || ![Object.prototype, null].includes(Object.getPrototypeOf(env))) return undefined;
+  if (Object.values(env).some(entry => typeof entry !== "string")) return undefined;
+  if (typeof env.AGENTHUB_PROJECT_DIR !== "string" || !env.AGENTHUB_PROJECT_DIR.startsWith("/")
+    || typeof env.AGENTHUB_STATE_DIR !== "string" || !env.AGENTHUB_STATE_DIR.startsWith("/")) return undefined;
+  return { command: value.command, env };
+}
+
 export const CLI_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 8192 });
 
 /** Run one fixed CLI entry through an injected port and return only a closed status; a refusal never carries the CLI's text. */
