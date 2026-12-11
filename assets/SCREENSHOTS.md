@@ -1,7 +1,7 @@
 # Listing assets: capture runbook and provenance
 
-The plugin manifest can name a `cover` and up to six `screenshots`. They are not wired in
-`orca-plugin.json` yet: they are added in a later change, only after the image files below exist in the
+The plugin manifest can name a `cover` and up to six `screenshots`. `orca-plugin.json` names the cover and
+the captured screenshots from 0.2.2 on; a new image is added there only after its file exists in the
 repository, because catalog CI reads them from the tagged commit.
 
 Capturing needs the plugin **loaded and approved** in Orca. That is the person's step: an agent session

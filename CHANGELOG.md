@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.2
+
+New in 0.2.2: the plugin page shows a cover and screenshots of the panel. The plugin itself is unchanged: no new capability, so an update from 0.2.1 keeps its approval.
+
+- Listing (#5): cover and four screenshots (workspace list and hub status, light and dark), captured with demo projects only.
+
 ## 0.2.1
 
 New in 0.2.1: Show status works again with ahub 0.57.0, whose status response outgrew the 8 KiB limit.
