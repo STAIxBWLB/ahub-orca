@@ -13,6 +13,13 @@
       "behaviour": "Workspaces bind to the exact id, host and real root; the dashboard, console and family console open; status reads on a click."
     },
     {
+      "id": "macos-local-launch-join",
+      "verdict": "fixture_only",
+      "receipt": "../native-receipt.md",
+      "reason": "The hook, opt-in and refusal paths are checked against a fake Orca host and ahub CLI. A person-run launch in an isolated Orca profile is NOT RUN.",
+      "behaviour": "Only opted-in local Claude and Codex launches are passed through ahub launch-line; every refusal or changed binding leaves the launch unchanged."
+    },
+    {
       "id": "remote-workspace",
       "verdict": "unsupported",
       "receipt": "receipts/remote.md",

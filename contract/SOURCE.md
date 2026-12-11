@@ -1,5 +1,14 @@
 # Source of the contract copies
 
+## `companion-cli-v4.json` (read by the launch hook)
+
+`companion-cli-v4.json` in this folder is a byte-for-byte copy of `docs/contracts/companion-cli-v4.json` in STAIxBWLB/agent-hub.
+
+- Copied from: agent-hub release tag `v0.58.0`, commit `56c1f94876dbe6cd5db88d78c3c3a65d41644f23` (agent-hub#2066).
+- ahub version: 0.58.0.
+- SHA-256 of the copy: `9d96bc7acbf6a39eff01450708720608d0ef1645063f56ee39b4d8e538743230`.
+- Adds `launch-line --command <launch command>` while retaining the v3 argument form. The companion passes Orca's original command as one argv element and reads only the listed response fields. ahub owns shell parsing, executable validation and daemon-version refusal.
+
 ## `companion-cli-v2.json` (read by the companion)
 
 `companion-cli-v2.json` in this folder is a byte-for-byte copy of `docs/contracts/companion-cli-v2.json` in STAIxBWLB/agent-hub.
@@ -19,4 +28,4 @@
 - Status: copied before #1388 merged. If its review changes the file, copy it again and update this record.
 - History: the first copy (head `b2ec055d504658e3d280a64c3810bc79f494352d`) used `<root>` for the console selector and did not list `--project <id|root> ui`; the head above uses `<id|root>` for both. The Orca companion uses neither form, so no test changed.
 
-Never edit either JSON to suit this repository. A change belongs to agent-hub; a new contract version arrives here as a copy of the released file. `test/companion-cli-contract.test.ts` checks the companion's code against v2 and v2 against v1.
+Never edit a contract JSON to suit this repository. A change belongs to agent-hub; a new contract version arrives here as a copy of the released file. `test/companion-cli-contract.test.ts` checks the launch hook against v4, the unchanged v2 paths, and v2 against v1.

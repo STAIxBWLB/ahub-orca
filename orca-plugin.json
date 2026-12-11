@@ -22,6 +22,9 @@
   "pluginApi": 1,
   "main": "src/worker.mjs",
   "contributes": {
+    "hooks": [
+      { "event": "agent.launch.before", "onError": "pass" }
+    ],
     "panels": [
       { "id": "chooser", "title": "agent-hub", "icon": "layers", "entry": "panel/index.html" }
     ],
