@@ -40,6 +40,8 @@ screenshots use `--window` (the whole Orca window, panel open). Size the Orca wi
    names, paths or credentials. Add a second demo workspace for the list to look populated.
 3. For the refusal state, add a demo workspace on a remote host. The panel lists it under the unavailable
    rows with its Copy command already shown. Check that command shows only demo paths.
+   On Orca 1.4.304 this does not work: an SSH host runs as its own runtime, and the plugin's
+   `workspace.list` covers only this Mac, so the remote row never reaches the panel.
 4. Load the plugin from a checkout, in a terminal you run yourself:
 
    ```sh
@@ -78,11 +80,10 @@ orca plugin shot . --window --theme light --out 'assets/screenshot-refusal-light
 orca plugin shot . --window --theme dark --out 'assets/screenshot-refusal-dark.png' --json
 ```
 
-Cover (16:10, from the light status shot):
+Cover (16:10, from the light status shot; the window shot is 1920x1000, so a right-aligned 1600x1000 crop keeps the panel in view):
 
 ```sh
-sips --cropToHeightWidth 800 1280 'assets/screenshot-status-light.png' --out 'assets/cover.png'
-sips -z 1000 1600 'assets/cover.png'
+sips --cropToHeightWidth 1000 1600 --cropOffset 0 320 'assets/screenshot-status-light.png' --out 'assets/cover.png'
 sips -g pixelWidth -g pixelHeight assets/*.png
 ```
 
@@ -94,4 +95,10 @@ Filled in by the person who captures. One row per file.
 
 | File | Date | Orca version | Profile | Demo project |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| `assets/screenshot-list-light.png` | 2026-12-11 | 1.4.304 | isolated throwaway | demo hub project and one more demo workspace |
+| `assets/screenshot-list-dark.png` | 2026-12-11 | 1.4.304 | isolated throwaway | demo hub project and one more demo workspace |
+| `assets/screenshot-status-light.png` | 2026-12-11 | 1.4.304 | isolated throwaway | demo hub project (hub running, no agents) |
+| `assets/screenshot-status-dark.png` | 2026-12-11 | 1.4.304 | isolated throwaway | demo hub project (hub running, no agents) |
+| `assets/cover.png` | 2026-12-11 | 1.4.304 | isolated throwaway | cropped from screenshot-status-light.png |
+| `assets/screenshot-refusal-light.png` | NOT RUN | 1.4.304 | | the remote row does not reach the panel (Setup step 3) |
+| `assets/screenshot-refusal-dark.png` | NOT RUN | 1.4.304 | | the remote row does not reach the panel (Setup step 3) |
